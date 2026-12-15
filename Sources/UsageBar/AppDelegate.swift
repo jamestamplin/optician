@@ -1,18 +1,20 @@
 import AppKit
+import os
 import SwiftUI
 import UsageCore
 
+/// Read with: /usr/bin/log show --predicate 'subsystem == "local.usagebar"' --info --debug --last 1h
+private let log = Logger(subsystem: "local.usagebar", category: "app")
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Gentle enough for the usage APIs, frequent enough to glance at.
-    private static let refreshInterval: TimeInterval = 5 * 60
     /// Opening the panel refreshes anything older than this.
     private static let freshEnough: TimeInterval = 60
 
     private let store: UsageStore
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
-    private var timer: Timer?
+    private var titleTimer: Timer?
 
     init(sources: [any UsageSource]) {
         store = UsageStore(sources: sources)
@@ -29,21 +31,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store.onChange = { [weak self] in self?.updateTitle() }
         updateTitle()
-        refresh()
+        store.startPolling()
 
-        timer = Timer.scheduledTimer(withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+        // Usage goes stale with age alone when a refresh hangs, and nothing
+        // else redraws the title then.
+        titleTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.updateTitle() }
         }
+        titleTimer?.tolerance = 10
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
     }
 
-    private func refresh() {
-        Task { await store.refresh() }
-    }
-
     private func updateTitle() {
-        statusItem.button?.attributedTitle = MenuBarTitle.make(from: store)
+        statusItem.button?.attributedTitle = MenuBarTitle.make(from: store, now: .now)
     }
 
     @objc private func didWake() {

@@ -39,6 +39,10 @@ struct ClaudeUsageParsingTests {
         #expect(usage.windows.map(\.label) == ["Weekly"])
     }
 
+    @Test func reportsAResponseWithNoLimitsAsAnError() {
+        #expect(throws: UsageError.self) { try ClaudeUsage.parse(Data(#"{"limits": []}"#.utf8)) }
+    }
+
     @Test func rejectsANonJSONBody() {
         #expect(throws: UsageError.self) { try ClaudeUsage.parse(Data("<html>".utf8)) }
     }
@@ -64,6 +68,11 @@ struct ClaudeCredentialsTests {
         let hex = Fixtures.claudeCredentials.map { String(format: "%02x", $0) }.joined() + "\n"
         let credentials = try ClaudeCredentials.parse(Data(hex.utf8))
         #expect(credentials.accessToken == "sk-ant-oat-test")
+    }
+
+    @Test func leavesHexLookalikesThatAreNotASCIIUndecoded() {
+        // Full-width digits count as hex digits to Character.isHexDigit.
+        #expect(throws: UsageError.self) { try ClaudeCredentials.parse(Data("１２".utf8)) }
     }
 
     @Test func treatsAMissingClaudeLoginAsNotLoggedIn() {

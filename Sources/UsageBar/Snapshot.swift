@@ -14,7 +14,7 @@ enum Snapshot {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let content = VStack(alignment: .trailing, spacing: 6) {
-                TitlePreview(title: MenuBarTitle.make(from: store))
+                TitlePreview(title: MenuBarTitle.make(from: store, now: .now))
                 PanelView(store: store)
                     .background(.background, in: RoundedRectangle(cornerRadius: 10))
             }

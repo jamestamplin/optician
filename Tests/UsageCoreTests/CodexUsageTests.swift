@@ -40,6 +40,10 @@ struct CodexUsageParsingTests {
         #expect(usage.notes == ["Limit reached: running on credits", "Credits left: 4,258.53"])
     }
 
+    @Test func reportsAResponseWithNoWindowsAsAnError() {
+        #expect(throws: UsageError.self) { try CodexUsage.parse(Data(#"{"rate_limit": null}"#.utf8), now: now) }
+    }
+
     @Test func leavesNotesEmptyWithinLimitsAndWithoutCredits() throws {
         let usage = try CodexUsage.parse(Fixtures.codexUsageTwoWindows, now: now)
         #expect(usage.notes.isEmpty)

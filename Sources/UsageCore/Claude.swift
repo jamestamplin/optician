@@ -13,6 +13,7 @@ public enum ClaudeUsage {
         }
         let fromLimits = response.limits?.compactMap(window(from:)) ?? []
         let windows = fromLimits.isEmpty ? legacyWindows(response) : fromLimits
+        guard !windows.isEmpty else { throw UsageError.unexpectedResponse("no limits in the Claude response") }
         return ProviderUsage(windows: windows, notes: notes(response))
     }
 
@@ -129,7 +130,9 @@ public struct ClaudeCredentials: Equatable, Sendable {
         var index = text.startIndex
         while index < text.endIndex {
             let next = text.index(index, offsetBy: 2)
-            bytes.append(UInt8(text[index..<next], radix: 16)!)
+            // isHexDigit also accepts full-width digits, which UInt8 rejects.
+            guard let byte = UInt8(text[index..<next], radix: 16) else { return data }
+            bytes.append(byte)
             index = next
         }
         return bytes

@@ -21,6 +21,7 @@ public enum AntigravityUsage {
                 )
             }
         }
+        guard !windows.isEmpty else { throw UsageError.unexpectedResponse("no limits in `agy usage` output") }
         return ProviderUsage(windows: windows)
     }
 

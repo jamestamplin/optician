@@ -25,6 +25,11 @@ struct AntigravityUsageParsingTests {
         #expect(usage.windows[1].resetsAt == Date(timeIntervalSince1970: 1_797_362_140))
     }
 
+    @Test func reportsAResponseWithNoGroupsAsAnError() {
+        let body = Data(#"{"status": "SUCCESS", "command": {"data": {"groups": []}}}"#.utf8)
+        #expect(throws: UsageError.self) { try AntigravityUsage.parse(body) }
+    }
+
     @Test func surfacesTheCLIMessageWhenTheCommandFails() {
         #expect(throws: UsageError.unexpectedResponse("Not signed in. Run agy login.")) {
             try AntigravityUsage.parse(Fixtures.antigravityFailure)

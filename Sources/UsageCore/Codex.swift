@@ -22,6 +22,7 @@ public enum CodexUsage {
                     blocksWholeTool: true
                 )
             }
+        guard !windows.isEmpty else { throw UsageError.unexpectedResponse("no limits in the Codex response") }
         return ProviderUsage(plan: response.plan_type.map(planName), windows: windows, notes: notes(response))
     }
 

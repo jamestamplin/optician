@@ -2,10 +2,14 @@ import AppKit
 import UsageCore
 
 /// The status item's text, such as "CL 56%  CX 100%  AG 87%". A number turns
-/// orange at 75% and red at 90%, and grey while its last refresh failed.
+/// orange at 75% and red at 90%, and grey when it is stale: its last refresh
+/// failed, or it hasn't refreshed in 15 minutes.
 enum MenuBarTitle {
+    /// Three polls missed.
+    static let staleAfter: TimeInterval = 15 * 60
+
     @MainActor
-    static func make(from store: UsageStore) -> NSAttributedString {
+    static func make(from store: UsageStore, now: Date) -> NSAttributedString {
         let title = NSMutableAttributedString()
         for (index, provider) in store.providers.enumerated() {
             if index > 0 { title.append(NSAttributedString(string: "  ")) }
@@ -13,7 +17,7 @@ enum MenuBarTitle {
                 .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ]))
-            let (text, color) = value(for: store.states[provider])
+            let (text, color) = value(for: store.states[provider] ?? .init(), now: now)
             title.append(NSAttributedString(string: text, attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
                 .foregroundColor: color,
@@ -22,13 +26,13 @@ enum MenuBarTitle {
         return title
     }
 
-    private static func value(for state: UsageStore.State?) -> (String, NSColor) {
-        let failed = state?.error != nil
-        if let percent = state?.usage?.headlinePercent {
-            return (UsageFormat.percent(percent), failed ? .tertiaryLabelColor : color(for: Severity(percent: percent)))
+    private static func value(for state: UsageStore.State, now: Date) -> (String, NSColor) {
+        guard let percent = state.usage?.headlinePercent else {
+            let loading = state.usage == nil && state.error == nil
+            return (loading ? "…" : "–", .secondaryLabelColor)
         }
-        let loading = state?.usage == nil && !failed
-        return (loading ? "…" : "–", .secondaryLabelColor)
+        let stale = state.isStale(at: now, maxAge: staleAfter)
+        return (UsageFormat.percent(percent), stale ? .tertiaryLabelColor : color(for: Severity(percent: percent)))
     }
 
     private static func color(for severity: Severity) -> NSColor {
