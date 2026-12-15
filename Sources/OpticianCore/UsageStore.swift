@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import os
 
-private let log = Logger(subsystem: "local.usagebar", category: "store")
+private let log = Logger(subsystem: "local.optician", category: "store")
 
 /// The latest usage of every tool. Each tool polls on its own loop, so one
 /// that fails or hangs never holds up the others.
@@ -194,7 +194,7 @@ public enum RefreshSchedule {
         return min(interval, backoff)
     }
 
-    /// Whether an error may clear by itself. Errors from outside UsageBar,
+    /// Whether an error may clear by itself. Errors from outside Optician,
     /// such as a dropped connection, count as transient.
     public static func isTransient(_ error: Error) -> Bool {
         guard let error = error as? UsageError else { return true }

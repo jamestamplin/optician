@@ -1,5 +1,5 @@
 import AppKit
-import UsageCore
+import OpticianCore
 
 /// Settings kept in UserDefaults.
 enum Settings {

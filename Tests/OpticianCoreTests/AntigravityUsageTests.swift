@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import UsageCore
+@testable import OpticianCore
 
 struct AntigravityUsageParsingTests {
     @Test func labelsEachBucketByModelGroupAndWindow() throws {

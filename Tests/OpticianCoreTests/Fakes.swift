@@ -1,5 +1,5 @@
 import Foundation
-@testable import UsageCore
+@testable import OpticianCore
 
 /// Answers every request with one canned response and remembers what it was asked.
 actor FakeHTTP: HTTPTransport {
@@ -32,11 +32,11 @@ struct FakeRunner: CommandRunner {
 }
 
 /// A file path that does not exist.
-let missingFile = URL(fileURLWithPath: "/nonexistent/usage-bar-test/\(UUID().uuidString)")
+let missingFile = URL(fileURLWithPath: "/nonexistent/optician-test/\(UUID().uuidString)")
 
 /// Writes `data` to a fresh temporary file and returns its URL.
 func temporaryFile(_ data: Data) throws -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("usage-bar-test-\(UUID().uuidString).json")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("optician-test-\(UUID().uuidString).json")
     try data.write(to: url)
     return url
 }

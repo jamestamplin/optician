@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import UsageCore
+@testable import OpticianCore
 
 /// Readings of one "Weekly" window, `minutes` after `start`.
 struct Readings {

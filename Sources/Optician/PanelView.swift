@@ -1,5 +1,5 @@
 import SwiftUI
-import UsageCore
+import OpticianCore
 
 /// The popover shown when the menu bar item is clicked.
 struct PanelView: View {

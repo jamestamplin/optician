@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "UsageBar",
+    name: "Optician",
     platforms: [.macOS(.v14)],
     targets: [
         // Fetching and parsing: no UI, so it can be tested on its own.
-        .target(name: "UsageCore"),
+        .target(name: "OpticianCore"),
         // The menu bar app.
-        .executableTarget(name: "UsageBar", dependencies: ["UsageCore"]),
-        .testTarget(name: "UsageCoreTests", dependencies: ["UsageCore"]),
+        .executableTarget(name: "Optician", dependencies: ["OpticianCore"]),
+        .testTarget(name: "OpticianCoreTests", dependencies: ["OpticianCore"]),
     ]
 )

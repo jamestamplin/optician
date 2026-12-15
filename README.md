@@ -1,7 +1,7 @@
-# UsageBar
+# Optician
 
-A macOS menu bar item showing how much of your Claude, Codex and Antigravity
-plan limits you have used:
+Keeps an eye on your AI plan limits. A macOS menu bar item showing how much of
+your Claude, Codex and Antigravity plan limits you have used:
 
 ```
 CL 56%  CX 100%  AG 87%
@@ -24,11 +24,11 @@ that don't fit beside the notch. Hover over either form for the names.
 ## Install
 
 ```sh
-./scripts/install.sh     # build, install ~/Applications/UsageBar.app, start it
+./scripts/install.sh     # build, install ~/Applications/Optician.app, start it
 ./scripts/uninstall.sh   # stop it, stop it starting at login, delete the app
 ```
 
-`install.sh` runs UsageBar as a launchd agent (`~/Library/LaunchAgents/local.usagebar.plist`):
+`install.sh` runs Optician as a launchd agent (`~/Library/LaunchAgents/local.optician.plist`):
 it starts at login and restarts after a crash, but **Quit** in the panel
 keeps it closed until you open it again or log in. Opening the app by hand
 hands over to the agent, so there is only ever one copy.
@@ -41,7 +41,7 @@ just `CL 56%  CX 100%`, and the panel notes what's missing.
 
 ## Where the numbers come from
 
-UsageBar borrows each tool's existing login. It never asks you to sign in and
+Optician borrows each tool's existing login. It never asks you to sign in and
 never renews a token: renewing it would spend the tool's refresh token and log
 the tool out. When a token expires, the panel tells you which tool to run.
 
@@ -55,8 +55,8 @@ These are the tools' internal endpoints, not public APIs, so a response may
 change shape; the panel then shows the error for that tool alone.
 
 If `agy` lives somewhere other than `~/.local/bin`, `/opt/homebrew/bin` or
-`/usr/local/bin`, point UsageBar at it:
-`defaults write local.usagebar agyPath /path/to/agy`.
+`/usr/local/bin`, point Optician at it:
+`defaults write local.optician agyPath /path/to/agy`.
 
 Not supported yet: Codex set to keep its login in the system keyring
 (`cli_auth_credentials_store = "keyring"`), which leaves no `auth.json`, and
@@ -84,10 +84,10 @@ starts the history afresh.
 
 ```sh
 ./scripts/test.sh                                          # tests
-swift build && .build/debug/UsageBar --print               # fetch once and print, no UI
-.build/debug/UsageBar --snapshot /tmp/usagebar [--demo]    # render the panel to PNGs; --demo shows projections
-~/Applications/UsageBar.app/Contents/MacOS/UsageBar --test-notification   # post a sample alert
-/usr/bin/log show --predicate 'subsystem == "local.usagebar" AND process == "UsageBar"' --last 1h   # refreshes, errors, alerts
+swift build && .build/debug/Optician --print               # fetch once and print, no UI
+.build/debug/Optician --snapshot /tmp/optician [--demo]    # render the panel to PNGs; --demo shows projections
+~/Applications/Optician.app/Contents/MacOS/Optician --test-notification   # post a sample alert
+/usr/bin/log show --predicate 'subsystem == "local.optician" AND process == "Optician"' --last 1h   # refreshes, errors, alerts
 ```
 
 In zsh, plain `log` is a shell builtin, hence `/usr/bin/log`.

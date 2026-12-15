@@ -1,5 +1,5 @@
 import AppKit
-import UsageCore
+import OpticianCore
 
 let sources: [any UsageSource] = [ClaudeSource(), CodexSource(), AntigravitySource()]
 
@@ -20,7 +20,7 @@ if CommandLine.arguments.contains("--test-notification") {
     // Posts one sample alert, to check notifications reach the screen. Run the
     // installed copy: macOS grants notification permission per app bundle.
     Task { @MainActor in
-        Notifier().post(UsageAlert(title: "UsageBar test", body: "Notifications work."))
+        Notifier().post(UsageAlert(title: "Optician test", body: "Notifications work."))
         try? await Task.sleep(for: .seconds(2))
         exit(0)
     }

@@ -1,9 +1,9 @@
 import AppKit
 
-/// UsageBar runs as a launchd agent, installed by scripts/install.sh, which
+/// Optician runs as a launchd agent, installed by scripts/install.sh, which
 /// starts it at login and restarts it after a crash but not after Quit.
 enum LaunchAgent {
-    static let label = "local.usagebar"
+    static let label = "local.optician"
 
     /// launchd puts the job's label in the environment of the processes it
     /// starts; an app opened from Finder gets an "application.…" name instead.
@@ -11,12 +11,12 @@ enum LaunchAgent {
         ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == label
     }
 
-    /// Whether this process should carry on as UsageBar. There is never more
+    /// Whether this process should carry on as Optician. There is never more
     /// than one copy: the agent's copy quits any opened by hand, and a copy
     /// opened by hand defers to one already running or hands over to the agent.
     @MainActor
     static func shouldKeepRunning() -> Bool {
-        // A bare binary (`swift run`, .build/…/UsageBar) is a development run:
+        // A bare binary (`swift run`, .build/…/Optician) is a development run:
         // let it run alongside the installed copy rather than hand over to it.
         guard Bundle.main.bundleURL.pathExtension == "app" else { return true }
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? label)

@@ -34,7 +34,7 @@ extension URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("UsageBar/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("Optician/1.0", forHTTPHeaderField: "User-Agent")
         return request
     }
 }

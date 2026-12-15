@@ -63,7 +63,7 @@ public enum ClaudeUsage {
         return [extra.disabled_reason.map { "Extra usage off (\($0.unsnaked))" } ?? "Extra usage off"]
     }
 
-    /// The fields UsageBar reads; the response carries many more.
+    /// The fields Optician reads; the response carries many more.
     private struct Response: Decodable {
         struct Window: Decodable {
             let utilization: Double?
@@ -157,7 +157,7 @@ public struct ClaudeSource: UsageSource {
     public let provider = Provider.claude
 
     static let loginHint = "Not signed in. Run `claude` and log in."
-    /// Claude Code renews the token whenever it runs. UsageBar never renews it
+    /// Claude Code renews the token whenever it runs. Optician never renews it
     /// itself: spending the refresh token here would log Claude Code out.
     static let refreshHint = "Login token expired. Run any `claude` command to renew it."
     static let keychainService = "Claude Code-credentials"

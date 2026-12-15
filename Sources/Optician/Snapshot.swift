@@ -1,11 +1,11 @@
 #if DEBUG
 import AppKit
 import SwiftUI
-import UsageCore
+import OpticianCore
 
 /// Renders the menu bar title and the panel to PNGs, in light and dark mode,
 /// without showing anything on screen. For checking layout during development:
-/// `swift build && .build/debug/UsageBar --snapshot /tmp/usagebar [--demo]`
+/// `swift build && .build/debug/Optician --snapshot /tmp/optician [--demo]`
 /// `--demo` swaps the real tools for canned readings that rise on every fetch
 /// and fast-forwards the clock, so projections appear.
 @MainActor

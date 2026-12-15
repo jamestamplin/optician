@@ -63,7 +63,7 @@ public enum CodexUsage {
         return notes
     }
 
-    /// The fields UsageBar reads, all optional so one odd field can't sink the rest.
+    /// The fields Optician reads, all optional so one odd field can't sink the rest.
     private struct Response: Decodable {
         struct Window: Decodable {
             let used_percent: Double?
@@ -109,7 +109,7 @@ public struct CodexSource: UsageSource {
 
     static let loginHint = "Not signed in. Run `codex login`."
     static let apiKeyHint = "Codex is signed in with an API key, which has no plan limits."
-    /// The Codex CLI renews its token when it runs; UsageBar never does.
+    /// The Codex CLI renews its token when it runs; Optician never does.
     static let refreshHint = "Login token expired. Run `codex` once to renew it."
 
     private let authFile: URL

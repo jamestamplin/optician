@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import UsageCore
+@testable import OpticianCore
 
 struct AlertTrackerTests {
     let now = Readings.start

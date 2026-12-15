@@ -20,7 +20,7 @@ public enum UsageFormat {
         return "\(Int(min(max(value, -9_999), 9_999).rounded()))%"
     }
 
-    /// A plain-text summary of one tool's usage, for `UsageBar --print`.
+    /// A plain-text summary of one tool's usage, for `Optician --print`.
     public static func report(_ provider: Provider, _ result: Result<ProviderUsage, Error>, now: Date) -> String {
         let usage: ProviderUsage
         switch result {

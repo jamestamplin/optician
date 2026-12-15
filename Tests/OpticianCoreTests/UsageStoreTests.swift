@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import UsageCore
+@testable import OpticianCore
 
 /// Hands out scripted results, one per fetch.
 actor Script {

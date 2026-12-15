@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import UsageCore
+@testable import OpticianCore
 
 struct CodexUsageParsingTests {
     let now = Date(timeIntervalSince1970: 1_797_359_221)

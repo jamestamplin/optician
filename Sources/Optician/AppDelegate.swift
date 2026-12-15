@@ -1,10 +1,10 @@
 import AppKit
 import os
 import SwiftUI
-import UsageCore
+import OpticianCore
 
-/// Read with: /usr/bin/log show --predicate 'subsystem == "local.usagebar" AND process == "UsageBar"' --last 1h
-let log = Logger(subsystem: "local.usagebar", category: "app")
+/// Read with: /usr/bin/log show --predicate 'subsystem == "local.optician" AND process == "Optician"' --last 1h
+let log = Logger(subsystem: "local.optician", category: "app")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {

@@ -1,8 +1,8 @@
 import Foundation
-import UsageCore
+import OpticianCore
 import UserNotifications
 
-/// Posts UsageBar's alerts as macOS notifications.
+/// Posts Optician's alerts as macOS notifications.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Notification Center needs an app bundle: a bare binary (`swift run`)
@@ -11,7 +11,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         Bundle.main.bundleURL.pathExtension == "app" ? .current() : nil
 
     /// Asks for permission the first time; macOS remembers the answer, which
-    /// can be changed later in System Settings › Notifications › UsageBar.
+    /// can be changed later in System Settings › Notifications › Optician.
     func start() {
         guard let center else {
             log.notice("Not running from an app bundle; notifications are off")

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The tools whose plan limits UsageBar tracks.
+/// The tools whose plan limits Optician tracks.
 public enum Provider: String, CaseIterable, Sendable {
     case claude, codex, antigravity
 

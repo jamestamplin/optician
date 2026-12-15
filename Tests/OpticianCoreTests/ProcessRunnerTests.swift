@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import UsageCore
+@testable import OpticianCore
 
 /// Runs real child processes through /bin/sh.
 struct ProcessRunnerTests {
