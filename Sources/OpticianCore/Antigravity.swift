@@ -74,34 +74,17 @@ public struct AntigravitySource: UsageSource {
 
     static let installHint = "Antigravity CLI (`agy`) not found. Installed somewhere else? See the README."
 
-    /// Settings key for where `agy` lives, when it's somewhere unusual.
-    public static let pathSetting = "agyPath"
-
-    /// Where to look for `agy`: the `agyPath` setting if set, then where the
-    /// installer puts it. An app started from Finder doesn't get the shell's
-    /// PATH, so it can't just search that.
-    public static var defaultCandidates: [URL] {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let configured = UserDefaults.standard.string(forKey: pathSetting).map { URL(fileURLWithPath: $0) }
-        return [configured].compactMap { $0 } + [
-            home.appending(path: ".local/bin/agy"), URL(fileURLWithPath: "/opt/homebrew/bin/agy"),
-            URL(fileURLWithPath: "/usr/local/bin/agy"),
-        ]
-    }
-
+    private let tools: ToolLocator
     private let runner: CommandRunner
-    private let candidates: [URL]
 
-    public init(runner: CommandRunner = ProcessRunner(), candidates: [URL] = AntigravitySource.defaultCandidates) {
+    public init(tools: ToolLocator, runner: CommandRunner = ProcessRunner()) {
+        self.tools = tools
         self.runner = runner
-        self.candidates = candidates
     }
 
     public func fetch() async throws -> ProviderUsage {
-        guard let agy = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) else {
-            throw UsageError.notInstalled(Self.installHint)
-        }
-        let result = try await runner.run(agy, arguments: ["usage", "--json"], timeout: 30)
+        guard let agy = await tools.locate("agy") else { throw UsageError.notInstalled(Self.installHint) }
+        let result = try await runner.run(Command(agy, ["usage", "--json"], environment: await tools.environment(), timeout: 30))
         guard result.status == 0 else { throw UsageError.commandFailed(result.firstErrorLine) }
         return try AntigravityUsage.parse(result.stdout)
     }

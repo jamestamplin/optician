@@ -47,26 +47,26 @@ just `CL 56%  CX 100%`, and the panel notes what's missing.
 
 ## Where the numbers come from
 
-Optician borrows each tool's existing login. It never asks you to sign in and
-never renews a token: renewing it would spend the tool's refresh token and log
-the tool out. When a token expires, the panel tells you which tool to run.
+Optician never touches your logins. It asks each tool's own command-line
+program for its usage, the way you would in a terminal, so it reads no tokens,
+keeps none, and needs no Keychain access. Each tool signs in and renews its
+own login wherever it keeps it, file or Keychain.
 
-| Tool | Login | Source |
-| --- | --- | --- |
-| Claude | Claude Code's Keychain item `Claude Code-credentials`, read through `/usr/bin/security` (no Keychain prompt); `~/.claude/.credentials.json` as fallback | `GET api.anthropic.com/api/oauth/usage`, the endpoint behind `/usage` |
-| Codex | `~/.codex/auth.json` from a ChatGPT sign-in | `GET chatgpt.com/backend-api/wham/usage` |
-| Antigravity | the `agy` CLI's own | `agy usage --json` |
+| Tool | Asks |
+| --- | --- |
+| Claude | `claude auth status --json` for the plan, then `claude -p /usage`: a local command that sends no prompt and costs nothing. It runs without saving a session, loading your settings or hooks, or starting MCP servers. |
+| Codex | `codex app-server`, the interface the Codex app uses, for `account/rateLimits/read` |
+| Antigravity | `agy usage --json` |
 
-These are the tools' internal endpoints, not public APIs, so a response may
-change shape; the panel then shows the error for that tool alone.
+Claude's `/usage` prints text meant for people, so a change in its wording can
+break the Claude section until Optician catches up; the other tools answer in
+JSON. Either way, the panel shows the error for that tool alone.
 
-If `agy` lives somewhere other than `~/.local/bin`, `/opt/homebrew/bin` or
-`/usr/local/bin`, point Optician at it:
-`defaults write local.optician agyPath /path/to/agy`.
-
-Not supported yet: Codex set to keep its login in the system keyring
-(`cli_auth_credentials_store = "keyring"`), which leaves no `auth.json`, and
-Claude Code run with a custom `CLAUDE_CONFIG_DIR`.
+An app started at login doesn't see your shell's setup, so on launch Optician
+asks your login shell once for its `PATH`, plus `CODEX_HOME` and
+`CLAUDE_CONFIG_DIR` if you set them, and finds the tools there. If a tool
+lives somewhere your shell doesn't know, point Optician at it:
+`defaults write local.optician codexPath /path/to/codex` (or `claudePath`, `agyPath`).
 
 The menu bar number for a tool is its fullest limit that blocks the whole tool.
 A cap on one model, such as Claude's weekly Fable limit, shows in the panel but

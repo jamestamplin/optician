@@ -199,7 +199,7 @@ public enum RefreshSchedule {
     public static func isTransient(_ error: Error) -> Bool {
         guard let error = error as? UsageError else { return true }
         switch error {
-        case .rateLimited, .http, .commandFailed: return true
+        case .rateLimited, .commandFailed: return true
         case .notInstalled, .notLoggedIn, .tokenExpired, .unexpectedResponse: return false
         }
     }

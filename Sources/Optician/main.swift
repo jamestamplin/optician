@@ -1,7 +1,9 @@
 import AppKit
 import OpticianCore
 
-let sources: [any UsageSource] = [ClaudeSource(), CodexSource(), AntigravitySource()]
+/// Asks the user's shell once where the tools are; all three sources share the answer.
+let tools = ShellToolLocator()
+let sources: [any UsageSource] = [ClaudeSource(tools: tools), CodexSource(tools: tools), AntigravitySource(tools: tools)]
 
 if CommandLine.arguments.contains("--print") {
     // Fetch once, print and exit: for checking the sources from a terminal.

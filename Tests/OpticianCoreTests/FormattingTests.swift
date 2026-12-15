@@ -48,13 +48,12 @@ struct ReportTests {
     let now = Date(timeIntervalSince1970: 1_797_359_221)
 
     @Test func listsPlanWindowsAndNotes() throws {
-        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage)
-        let withPlan = ProviderUsage(plan: "Max 20x", windows: usage.windows, notes: usage.notes)
-        #expect(UsageFormat.report(.claude, .success(withPlan), now: now) == """
-            Claude (Max 20x)
-              Weekly           56%  resets in 1d 9h
-              Weekly · Fable  100%  resets in 1d 9h
-              Extra usage off (out of credits)
+        let usage = try CodexUsage.parse(Fixtures.codexAnswer, now: now)
+        #expect(UsageFormat.report(.codex, .success(usage), now: now) == """
+            Codex (Pro Max)
+              Weekly  100%  resets in 5d 6h
+              Limit reached: running on credits
+              Credits left: 1,234.50
             """)
     }
 

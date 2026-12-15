@@ -3,193 +3,155 @@ import Testing
 @testable import OpticianCore
 
 struct ClaudeUsageParsingTests {
-    @Test func labelsEachLimitByWindowAndModel() throws {
-        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage)
+    let now = Fixtures.claudeCapturedAt
+
+    func parse(_ lines: String...) throws -> ProviderUsage {
+        try ClaudeUsage.parse(Fixtures.claudeUsage(lines: lines), now: now)
+    }
+
+    @Test func labelsEachLimitByPeriodAndModel() throws {
+        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage, now: now)
         #expect(usage.windows.map(\.label) == ["Weekly", "Weekly · Fable"])
     }
 
     @Test func aModelScopedLimitDoesNotBlockTheWholeTool() throws {
-        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage)
+        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage, now: now)
         #expect(usage.windows.map(\.blocksWholeTool) == [true, false])
     }
 
     @Test func headlineIgnoresTheModelScopedLimit() throws {
-        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage)
-        #expect(usage.headlinePercent == 56)
+        #expect(try ClaudeUsage.parse(Fixtures.claudeUsage, now: now).headlinePercent == 61)
     }
 
-    @Test func readsResetTimesWithMicrosecondPrecision() throws {
-        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage)
+    @Test func readsTheResetInItsTimeZone() throws {
+        // Dec 16 at 8pm in Los Angeles.
+        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage, now: now)
         #expect(usage.windows[0].resetsAt == Date(timeIntervalSince1970: 1_797_480_000))
     }
 
-    @Test func notesThatExtraUsageIsOff() throws {
-        let usage = try ClaudeUsage.parse(Fixtures.claudeUsage)
-        #expect(usage.notes == ["Extra usage off (out of credits)"])
+    @Test func ignoresLinesThatAreNotLimits() throws {
+        // The fixture also carries tips such as "79%  Start fresh when you switch tasks".
+        #expect(try ClaudeUsage.parse(Fixtures.claudeUsage, now: now).windows.count == 2)
     }
 
-    @Test func fallsBackToNamedWindowsWithoutALimitsArray() throws {
-        let usage = try ClaudeUsage.parse(Fixtures.claudeUsageLegacy)
-        #expect(usage.windows.map(\.label) == ["5-hour", "Weekly", "Weekly · Opus"])
+    @Test func readsASessionLimitWithATimeOnly() throws {
+        let usage = try parse("Current session: 23% used · resets 3pm (America/Los_Angeles)")
+        #expect(usage.windows.map(\.label) == ["5-hour"])
+        #expect(usage.windows[0].resetsAt == Date(timeIntervalSince1970: 1_797_375_600))
     }
 
-    @Test func fallsBackToNamedWindowsWhenTheLimitsArrayIsEmpty() throws {
-        let body = Data(#"{"seven_day": {"utilization": 40.0, "resets_at": null}, "limits": []}"#.utf8)
-        let usage = try ClaudeUsage.parse(body)
-        #expect(usage.windows.map(\.label) == ["Weekly"])
+    @Test func movesATimeAlreadyPastTodayToTomorrow() throws {
+        // At 11:58, "9am" is tomorrow's.
+        let usage = try parse("Current session: 5% used · resets 9am (America/Los_Angeles)")
+        #expect(usage.windows[0].resetsAt == Date(timeIntervalSince1970: 1_797_440_400))
     }
 
-    @Test func reportsAResponseWithNoLimitsAsAnError() {
-        #expect(throws: UsageError.self) { try ClaudeUsage.parse(Data(#"{"limits": []}"#.utf8)) }
+    @Test func readsMinutesAndFractionalPercentages() throws {
+        let usage = try parse("Current week (all models): 61.5% used · resets Dec 16 at 8:30pm (America/Los_Angeles)")
+        #expect(usage.windows[0].usedPercent == 61.5)
+        #expect(usage.windows[0].resetsAt == Date(timeIntervalSince1970: 1_797_481_800))
     }
 
-    @Test func namesAScopedLimitWithoutAModelByItsScopeKey() throws {
-        let body = Data(#"""
-        {"limits": [{"kind": "weekly_scoped", "group": "weekly", "percent": 40,
-                     "scope": {"model": null, "surface": "code"}, "scope_key": "claude_code"}]}
-        """#.utf8)
-        #expect(try ClaudeUsage.parse(body).windows.map(\.label) == ["Weekly · Claude Code"])
+    @Test func placesAResetInJanuaryInTheNextYear() throws {
+        let usage = try ClaudeUsage.parse(
+            Fixtures.claudeUsage(lines: ["Current week (all models): 90% used · resets Jan 2 at 8pm (America/Los_Angeles)"]),
+            now: Date(timeIntervalSince1970: 1_798_632_000))  // Dec 30
+        #expect(usage.windows[0].resetsAt == Date(timeIntervalSince1970: 1_798_948_800))
     }
 
-    @Test func keepsLimitsThatWouldShareALabelApart() throws {
-        let body = Data(#"""
-        {"limits": [{"kind": "weekly_all", "group": "weekly", "percent": 56, "scope": null},
-                    {"kind": "weekly_scoped", "group": "weekly", "percent": 100, "scope": {"model": null}}]}
-        """#.utf8)
-        let windows = try ClaudeUsage.parse(body).windows
-        #expect(Set(windows.map(\.id)).count == 2)
-        #expect(windows.map(\.label) == ["Weekly", "Weekly (2)"])
+    @Test func leavesTheResetOutWhenThereIsNone() throws {
+        #expect(try parse("Current week (all models): 3% used").windows[0].resetsAt == nil)
     }
 
-    @Test func readsALimitWithoutAKind() throws {
-        let body = Data(#"{"limits": [{"group": "weekly", "percent": 30}]}"#.utf8)
-        #expect(try ClaudeUsage.parse(body).headlinePercent == 30)
+    @Test func reportsOutputWithNoLimitsAsAnError() {
+        // Most likely Claude Code changed its wording.
+        #expect(throws: UsageError.self) { try parse("Usage is not available for this account") }
     }
 
-    @Test func rejectsANonJSONBody() {
-        #expect(throws: UsageError.self) { try ClaudeUsage.parse(Data("<html>".utf8)) }
+    @Test func reportsAnErrorResult() {
+        #expect(throws: UsageError.unexpectedResponse("Something went wrong")) {
+            try ClaudeUsage.parse(Fixtures.claudeUsage(lines: ["Something went wrong"], isError: true), now: now)
+        }
+    }
+
+    @Test func reportsARateLimitedResultAsRateLimited() {
+        #expect(throws: UsageError.rateLimited) {
+            try ClaudeUsage.parse(Fixtures.claudeUsage(lines: ["Rate limit reached, try later"], isError: true), now: now)
+        }
+    }
+
+    @Test func rejectsOutputThatIsNotJSON() {
+        #expect(throws: UsageError.self) { try ClaudeUsage.parse(Data("Error: unknown option".utf8), now: now) }
     }
 }
 
-struct ClaudeCredentialsTests {
-    @Test func readsTheAccessToken() throws {
-        let credentials = try ClaudeCredentials.parse(Fixtures.claudeCredentials)
-        #expect(credentials.accessToken == "sk-ant-oat-test")
+struct ClaudeLoginTests {
+    @Test func namesThePlanFromItsTier() {
+        #expect(ClaudeLogin.parse(Fixtures.claudeSignedIn) == ClaudeLogin(loggedIn: true, plan: "Max 20x"))
     }
 
-    @Test func namesThePlanFromTheRateLimitTier() throws {
-        let credentials = try ClaudeCredentials.parse(Fixtures.claudeCredentials)
-        #expect(credentials.plan == "Max 20x")
+    @Test func readsASignedOutStatus() {
+        #expect(ClaudeLogin.parse(Fixtures.claudeSignedOut)?.loggedIn == false)
     }
 
-    @Test func readsExpiryFromMilliseconds() throws {
-        let credentials = try ClaudeCredentials.parse(Fixtures.claudeCredentials)
-        #expect(credentials.expiresAt == Date(timeIntervalSince1970: 1_797_480_000))
-    }
-
-    @Test func decodesTheHexFormThatSecurityPrintsForNonASCIIItems() throws {
-        let hex = Fixtures.claudeCredentials.map { String(format: "%02x", $0) }.joined() + "\n"
-        let credentials = try ClaudeCredentials.parse(Data(hex.utf8))
-        #expect(credentials.accessToken == "sk-ant-oat-test")
-    }
-
-    @Test func leavesHexLookalikesThatAreNotASCIIUndecoded() {
-        // Full-width digits count as hex digits to Character.isHexDigit.
-        #expect(throws: UsageError.self) { try ClaudeCredentials.parse(Data("１２".utf8)) }
-    }
-
-    @Test func treatsAMissingClaudeLoginAsNotLoggedIn() {
-        #expect(throws: UsageError.notLoggedIn(ClaudeSource.loginHint)) {
-            try ClaudeCredentials.parse(Data(#"{"mcpOAuth": {}}"#.utf8))
-        }
+    @Test func fallsBackToTheSubscriptionType() {
+        #expect(ClaudeLogin.parse(Data(#"{"loggedIn": true, "subscriptionType": "pro"}"#.utf8))?.plan == "Pro")
     }
 }
 
 struct ClaudeSourceTests {
-    let beforeExpiry = Date(timeIntervalSince1970: 1_797_400_000)
-    let afterExpiry = Date(timeIntervalSince1970: 1_797_500_000)
-
-    func source(http: FakeHTTP, keychain: FakeRunner = .exiting(0, stdout: Fixtures.claudeCredentials),
-                now: Date, file: URL = missingFile) -> ClaudeSource {
-        ClaudeSource(runner: keychain, http: http, credentialsFile: file, now: { now })
+    /// Answers `claude auth status` with `status` and `/usage` with `usage`.
+    func runner(status: Data = Fixtures.claudeSignedIn, usage: Data = Fixtures.claudeUsage, log: RunnerLog = RunnerLog()) -> FakeRunner {
+        FakeRunner { command in
+            log.record(command)
+            let isStatus = command.arguments.starts(with: ["auth", "status"])
+            return CommandResult(status: 0, stdout: isStatus ? status : usage, stderr: Data())
+        }
     }
 
-    @Test func sendsTheTokenAndTheOAuthBetaHeader() async throws {
-        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
-        _ = try await source(http: http, now: beforeExpiry).fetch()
-        let request = try #require(await http.requests.first)
-        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer sk-ant-oat-test")
-        #expect(request.value(forHTTPHeaderField: "anthropic-beta") == "oauth-2025-04-20")
+    func source(_ runner: FakeRunner, tools: FixedTools = FixedTools()) -> ClaudeSource {
+        ClaudeSource(tools: tools, runner: runner, now: { Fixtures.claudeCapturedAt })
     }
 
-    @Test func attachesThePlanToTheUsage() async throws {
-        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
-        let usage = try await source(http: http, now: beforeExpiry).fetch()
+    @Test func asksClaudeCodeForItsUsageAndPlan() async throws {
+        let usage = try await source(runner()).fetch()
         #expect(usage.plan == "Max 20x")
+        #expect(usage.headlinePercent == 61)
     }
 
-    @Test func reportsAnExpiredTokenWithoutCallingTheAPI() async throws {
-        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
-        await #expect(throws: UsageError.tokenExpired(ClaudeSource.refreshHint)) {
-            try await source(http: http, now: afterExpiry).fetch()
-        }
-        #expect(await http.requests.isEmpty)
+    @Test func runsUsageWithoutSavingASessionOrLoadingHooksOrServers() async throws {
+        let log = RunnerLog()
+        _ = try await source(runner(log: log)).fetch()
+        let arguments = try #require(log.commands.last?.arguments)
+        #expect(arguments.starts(with: ["-p", "/usage"]))
+        #expect(arguments.contains("--no-session-persistence"))
+        #expect(arguments.contains("--strict-mcp-config"))
     }
 
-    @Test func treatsA401AsAnExpiredToken() async {
-        let http = FakeHTTP(status: 401)
-        await #expect(throws: UsageError.tokenExpired(ClaudeSource.refreshHint)) {
-            try await source(http: http, now: beforeExpiry).fetch()
-        }
+    @Test func runsClaudeInTheToolsEnvironment() async throws {
+        let log = RunnerLog()
+        _ = try await source(runner(log: log)).fetch()
+        #expect(log.commands.allSatisfy { $0.environment?["PATH"] == "/fake/bin" && $0.executable.path == "/fake/bin/claude" })
     }
 
-    @Test func treatsA429AsRateLimited() async {
-        let http = FakeHTTP(status: 429)
-        await #expect(throws: UsageError.rateLimited) {
-            try await source(http: http, now: beforeExpiry).fetch()
-        }
-    }
-
-    @Test func fallsBackToTheCredentialsFileWhenTheKeychainHasNoItem() async throws {
-        let file = try temporaryFile(Fixtures.claudeCredentials)
-        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
-        let usage = try await source(http: http, keychain: .exiting(44), now: beforeExpiry, file: file).fetch()
-        #expect(usage.headlinePercent == 56)
-    }
-
-    func error(from source: ClaudeSource) async -> Error? {
-        do {
-            _ = try await source.fetch()
-            return nil
-        } catch {
-            return error
-        }
-    }
-
-    @Test func reportsAKeychainFailureOtherThanAMissingItemAsTransient() async throws {
-        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
-        let error = try #require(await error(from: source(http: http, keychain: .exiting(51), now: beforeExpiry)))
-        #expect(RefreshSchedule.isTransient(error))
-    }
-
-    @Test func reportsAKeychainTimeoutAsTransient() async throws {
-        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
-        let hung = FakeRunner { _, _ in throw UsageError.commandFailed("security timed out after 10s") }
-        let error = try #require(await error(from: source(http: http, keychain: hung, now: beforeExpiry)))
-        #expect(RefreshSchedule.isTransient(error))
-    }
-
-    @Test func prefersTheCredentialsFileOverAKeychainFailure() async throws {
-        let file = try temporaryFile(Fixtures.claudeCredentials)
-        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
-        let usage = try await source(http: http, keychain: .exiting(51), now: beforeExpiry, file: file).fetch()
-        #expect(usage.headlinePercent == 56)
-    }
-
-    @Test func reportsNotLoggedInWhenNoCredentialsExist() async {
-        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
+    @Test func reportsNotSignedInWithoutAskingForUsage() async {
+        let log = RunnerLog()
         await #expect(throws: UsageError.notLoggedIn(ClaudeSource.loginHint)) {
-            try await source(http: http, keychain: .exiting(44), now: beforeExpiry).fetch()
+            try await source(runner(status: Fixtures.claudeSignedOut, log: log)).fetch()
+        }
+        #expect(log.commands.count == 1)
+    }
+
+    @Test func reportsNotInstalledWithoutClaude() async {
+        await #expect(throws: UsageError.notInstalled(ClaudeSource.installHint)) {
+            try await source(runner(), tools: FixedTools(available: [])).fetch()
+        }
+    }
+
+    @Test func reportsAStatusThatIsNotJSONAsAFailure() async {
+        let broken = FakeRunner.exiting(1, stdout: Data(), stderr: "error: unknown command")
+        await #expect(throws: UsageError.commandFailed("claude auth status: error: unknown command")) {
+            try await source(broken).fetch()
         }
     }
 }

@@ -72,7 +72,7 @@ struct UsageStoreTests {
 
     @Test func oneFailingToolDoesNotStopTheOthers() async {
         let store = UsageStore(sources: [
-            ScriptedSource(.claude, .failure(.http(status: 500))),
+            ScriptedSource(.claude, .failure(.commandFailed("claude crashed"))),
             ScriptedSource(.codex, .success(sampleUsage)),
         ])
         await store.refresh()
@@ -210,7 +210,7 @@ struct RefreshScheduleTests {
     }
 
     @Test(arguments: [
-        (UsageError.rateLimited, true), (.http(status: 503), true), (.commandFailed("timed out"), true),
+        (UsageError.rateLimited, true), (.commandFailed("timed out"), true),
         (.tokenExpired("x"), false), (.notLoggedIn("x"), false), (.notInstalled("x"), false),
         (.unexpectedResponse("x"), false),
     ])

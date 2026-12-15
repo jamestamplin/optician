@@ -46,24 +46,25 @@ struct AntigravityUsageParsingTests {
 }
 
 struct AntigravitySourceTests {
-    let agy = URL(fileURLWithPath: "/bin/echo")  // any file that exists
-
-    @Test func runsUsageAsJSON() async throws {
-        let runner = FakeRunner { _, arguments in
-            #expect(arguments == ["usage", "--json"])
+    @Test func runsUsageAsJSONInTheToolsEnvironment() async throws {
+        let log = RunnerLog()
+        let runner = FakeRunner { command in
+            log.record(command)
             return CommandResult(status: 0, stdout: Fixtures.antigravityUsage, stderr: Data())
         }
-        let usage = try await AntigravitySource(runner: runner, candidates: [missingFile, agy]).fetch()
+        let usage = try await AntigravitySource(tools: FixedTools(), runner: runner).fetch()
         #expect(usage.windows.count == 4)
+        #expect(log.commands.first?.arguments == ["usage", "--json"])
+        #expect(log.commands.first?.environment?["PATH"] == "/fake/bin")
     }
 
-    @Test func reportsNotInstalledWhenNoCandidateExists() async {
-        let source = AntigravitySource(runner: FakeRunner.exiting(0), candidates: [missingFile])
+    @Test func reportsNotInstalledWithoutAgy() async {
+        let source = AntigravitySource(tools: FixedTools(available: []), runner: FakeRunner.exiting(0))
         await #expect(throws: UsageError.notInstalled(AntigravitySource.installHint)) { try await source.fetch() }
     }
 
     @Test func surfacesStderrWhenTheCommandExitsWithAnError() async {
-        let source = AntigravitySource(runner: FakeRunner.exiting(1, stderr: "boom\nmore detail"), candidates: [agy])
+        let source = AntigravitySource(tools: FixedTools(), runner: FakeRunner.exiting(1, stderr: "boom\nmore detail"))
         await #expect(throws: UsageError.commandFailed("boom")) { try await source.fetch() }
     }
 }

@@ -1,42 +1,56 @@
 import Foundation
 @testable import OpticianCore
 
-/// Answers every request with one canned response and remembers what it was asked.
-actor FakeHTTP: HTTPTransport {
-    private let status: Int
-    private let body: Data
-    private(set) var requests: [URLRequest] = []
-
-    init(status: Int, body: Data = Data()) {
-        self.status = status
-        self.body = body
-    }
-
-    func send(_ request: URLRequest) async throws -> (Data, Int) {
-        requests.append(request)
-        return (body, status)
-    }
-}
-
 /// Runs no real processes: hands each command to a closure.
 struct FakeRunner: CommandRunner {
-    let handler: @Sendable (URL, [String]) throws -> CommandResult
+    let handler: @Sendable (Command) throws -> CommandResult
 
-    func run(_ executable: URL, arguments: [String], timeout: TimeInterval) async throws -> CommandResult {
-        try handler(executable, arguments)
+    func run(_ command: Command) async throws -> CommandResult {
+        try handler(command)
     }
 
     static func exiting(_ status: Int32, stdout: Data = Data(), stderr: String = "") -> FakeRunner {
-        FakeRunner { _, _ in CommandResult(status: status, stdout: stdout, stderr: Data(stderr.utf8)) }
+        FakeRunner { _ in CommandResult(status: status, stdout: stdout, stderr: Data(stderr.utf8)) }
     }
 }
 
-/// A file path that does not exist.
-let missingFile = URL(fileURLWithPath: "/nonexistent/optician-test/\(UUID().uuidString)")
+/// Records every command a fake runner is asked to run.
+final class RunnerLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Command] = []
 
-/// Writes `data` to a fresh temporary file and returns its URL.
-func temporaryFile(_ data: Data) throws -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("optician-test-\(UUID().uuidString).json")
-    try data.write(to: url)
+    var commands: [Command] { lock.withLock { recorded } }
+
+    func record(_ command: Command) {
+        lock.withLock { recorded.append(command) }
+    }
+}
+
+/// Finds the named tools at made-up paths, and no others.
+struct FixedTools: ToolLocator {
+    var available: Set<String> = ["claude", "codex", "agy"]
+
+    func locate(_ name: String) async -> URL? {
+        available.contains(name) ? URL(fileURLWithPath: "/fake/bin/\(name)") : nil
+    }
+
+    func environment() async -> [String: String] {
+        ["PATH": "/fake/bin"]
+    }
+}
+
+/// A fresh, empty temporary directory.
+func temporaryDirectory() throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("optician-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+/// An executable file called `name` in `directory`.
+@discardableResult
+func fakeExecutable(_ name: String, in directory: URL) throws -> URL {
+    let url = directory.appendingPathComponent(name)
+    try Data("#!/bin/sh\n".utf8).write(to: url)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     return url
 }

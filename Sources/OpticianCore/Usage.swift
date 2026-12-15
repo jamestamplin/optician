@@ -109,15 +109,13 @@ public enum UsageError: Error, Equatable, LocalizedError {
     case notLoggedIn(String)
     case tokenExpired(String)
     case rateLimited
-    case http(status: Int)
     case unexpectedResponse(String)
     case commandFailed(String)
 
     public var errorDescription: String? {
         switch self {
         case .notInstalled(let hint), .notLoggedIn(let hint), .tokenExpired(let hint): hint
-        case .rateLimited: "Rate limited by the usage API; will retry."
-        case .http(let status): "Usage API returned HTTP \(status)."
+        case .rateLimited: "Rate limited; will retry."
         case .unexpectedResponse(let detail): "Unexpected response: \(detail)"
         case .commandFailed(let detail): "Command failed: \(detail)"
         }
