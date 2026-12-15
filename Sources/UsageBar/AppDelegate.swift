@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        LaunchAgent.removeLegacyLoginItem()
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel(_:))
 

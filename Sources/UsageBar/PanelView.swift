@@ -1,4 +1,3 @@
-import ServiceManagement
 import SwiftUI
 import UsageCore
 
@@ -122,8 +121,6 @@ private struct Meter: View {
 
 private struct Footer: View {
     let store: UsageStore
-    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var loginItemError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -139,16 +136,9 @@ private struct Footer: View {
                 }
                 .disabled(store.isRefreshing)
                 .help("Refresh now")
-                Toggle("Open at login", isOn: $opensAtLogin)
-                    .toggleStyle(.checkbox)
-                    .font(.caption)
-                    .onChange(of: opensAtLogin) { _, enabled in setOpensAtLogin(enabled) }
                 Button("Quit") { NSApp.terminate(nil) }
             }
             .buttonStyle(.borderless)
-            if let loginItemError {
-                Text(loginItemError).font(.caption).foregroundStyle(.orange)
-            }
         }
     }
 
@@ -156,20 +146,6 @@ private struct Footer: View {
         guard let oldest = store.oldestUpdate else { return "Updating…" }
         if now.timeIntervalSince(oldest) < 60 { return "Updated just now" }
         return "Updated \(oldest.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))"
-    }
-
-    private func setOpensAtLogin(_ enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            loginItemError = nil
-        } catch {
-            loginItemError = "Couldn't change the login item: \(error.localizedDescription)"
-            opensAtLogin = SMAppService.mainApp.status == .enabled
-        }
     }
 }
 

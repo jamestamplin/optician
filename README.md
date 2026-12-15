@@ -7,17 +7,29 @@ plan limits you have used:
 CL 56%  CX 100%  AG 87%
 ```
 
-A number turns orange at 75% and red at 90%. Click it for every limit with a
-bar and a reset countdown, plus plan and credit notes.
+Click it for every limit with a bar, a reset countdown and, when a limit is on
+course to run out before it resets, when that will be at the current pace.
+
+A number turns orange at 75%, or sooner when it is projected to run out
+before it resets; red at 90%; and grey when it may be out of date (its last
+refresh failed, or it hasn't refreshed for 15 minutes).
+
+Notifications tell you when a limit passes 90%, when a full limit resets, and
+when Codex credits will run out within the hour.
 
 ## Install
 
 ```sh
-./scripts/install.sh   # builds, installs ~/Applications/UsageBar.app and starts it
+./scripts/install.sh     # build, install ~/Applications/UsageBar.app, start it
+./scripts/uninstall.sh   # stop it, stop it starting at login, delete the app
 ```
 
-Tick **Open at login** in the panel to start it with the Mac. It needs macOS 14
-or later and the Swift toolchain (the Command Line Tools are enough).
+`install.sh` runs UsageBar as a launchd agent (`~/Library/LaunchAgents/local.usagebar.plist`):
+it starts at login and restarts after a crash, but **Quit** in the panel
+keeps it closed until you open it again or log in. Opening the app by hand
+hands over to the agent, so there is only ever one copy.
+
+It needs macOS 14 or later and the Swift toolchain (the Command Line Tools are enough).
 
 ## Where the numbers come from
 
@@ -39,16 +51,27 @@ A cap on one model, such as Claude's weekly Fable limit, shows in the panel but
 not in the menu bar, since the other models stay usable. Antigravity limits
 each model group on its own, so its number is the fullest group window.
 
-It refreshes every 5 minutes, after the Mac wakes, and when you open the panel
-on data more than a minute old.
+## Refreshing and projections
+
+Each tool refreshes on its own every 5 minutes, so one that fails or hangs
+doesn't hold up the others. A failure that may clear by itself (network, rate
+limit, timeout) retries after 1, 2 then 4 minutes; one that needs you (expired
+login, missing tool) waits the full 5. It also refreshes 10 seconds after the
+Mac wakes, and when you open the panel on data more than a minute old.
+
+Projections fit a straight line through the last hour of readings, so they
+appear 15 minutes after launch and follow your recent pace: a burst of work
+makes them pessimistic, a quiet hour removes them. A reset or a credit top-up
+starts the history afresh.
 
 ## Develop
 
 ```sh
 ./scripts/test.sh                                          # tests
 swift build && .build/debug/UsageBar --print               # fetch once and print, no UI
-.build/debug/UsageBar --snapshot /tmp/usagebar             # render the panel to PNGs, light and dark
-/usr/bin/log show --predicate 'subsystem == "local.usagebar"' --info --last 1h   # refresh results and errors
+.build/debug/UsageBar --snapshot /tmp/usagebar [--demo]    # render the panel to PNGs; --demo shows projections
+~/Applications/UsageBar.app/Contents/MacOS/UsageBar --test-notification   # post a sample alert
+/usr/bin/log show --predicate 'subsystem == "local.usagebar"' --info --last 1h   # refreshes, errors, alerts
 ```
 
 In zsh, plain `log` is a shell builtin, hence `/usr/bin/log`.

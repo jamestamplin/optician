@@ -38,6 +38,8 @@ if let flag = CommandLine.arguments.firstIndex(of: "--snapshot"), flag + 1 < Com
 }
 #endif
 
+guard LaunchAgent.shouldKeepRunning() else { exit(0) }
+
 let app = NSApplication.shared
 let delegate = AppDelegate(sources: sources)
 app.delegate = delegate
