@@ -45,13 +45,16 @@ enum MenuBarTitle {
         return available.isEmpty ? store.providers : available
     }
 
-    /// Names every number, which the compact title leaves to its order.
+    /// Names every number, which the compact title leaves to its order, and
+    /// counts the agents running.
     @MainActor
-    static func tooltip(from store: UsageStore) -> String {
-        shownProviders(store).map { provider in
+    static func tooltip(from store: UsageStore, agents: AgentStore) -> String {
+        let limits = shownProviders(store).map { provider in
             let percent = store.states[provider]?.usage?.headlinePercent
             return "\(provider.displayName) \(percent.map(UsageFormat.percent) ?? "–")"
-        }.joined(separator: " · ")
+        }
+        let running = agents.updatedAt == nil ? [] : ["\(agents.total) agent\(agents.total == 1 ? "" : "s") running"]
+        return (limits + running).joined(separator: " · ")
     }
 
     private static func value(for state: UsageStore.State, now: Date) -> (String, NSColor) {

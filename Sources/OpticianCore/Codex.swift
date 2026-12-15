@@ -1,24 +1,56 @@
 import Foundation
 
-/// Codex plan limits, asked of Codex itself through `codex app-server`, so
-/// Optician never touches Codex's login, wherever Codex keeps it.
-public enum CodexUsage {
-    /// The JSON-RPC handshake, then the request. Its answer has id 2.
-    static let requests = Data("""
-        {"id":1,"method":"initialize","params":{"clientInfo":{"name":"optician","title":"Optician","version":"1.0"}}}
-        {"method":"initialized"}
-        {"id":2,"method":"account/rateLimits/read"}
-
-        """.utf8)
+/// Asks `codex app-server`, the interface the Codex app uses, one question over
+/// JSON-RPC on stdin and stdout: the handshake, then the request, whose answer
+/// has id 2. Codex answers with its own login, so Optician never sees it.
+enum CodexAppServer {
     static let answerID = 2
+
+    static func command(_ codex: URL, _ method: String, params: String? = nil, environment: [String: String]) -> Command {
+        let request = params.map { #"{"id":2,"method":"\#(method)","params":\#($0)}"# } ?? #"{"id":2,"method":"\#(method)"}"#
+        let input = Data("""
+            {"id":1,"method":"initialize","params":{"clientInfo":{"name":"optician","title":"Optician","version":"1.0"}}}
+            {"method":"initialized"}
+            \(request)
+
+            """.utf8)
+        return Command(codex, ["app-server"], environment: environment, input: input, isComplete: hasAnswer, timeout: 30)
+    }
 
     /// Whether the output so far holds the answer: decides when to stop `codex app-server`.
     @Sendable static func hasAnswer(_ output: Data) -> Bool {
         answer(in: output) != nil
     }
 
+    /// The answer's line, from the complete lines of output so far. Codex may
+    /// send notifications first; they have no id.
+    static func answer(in output: Data) -> Data? {
+        output.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).dropLast()
+            .first { (try? JSONDecoder().decode(Envelope.self, from: Data($0)))?.id == answerID }
+            .map { Data($0) }
+    }
+
+    /// Runs the command and returns the answer's line.
+    static func ask(_ runner: CommandRunner, _ command: Command) async throws -> Data {
+        let result = try await runner.run(command)
+        guard let answer = answer(in: result.stdout) else {
+            if result.status != 0 { throw UsageError.commandFailed("codex app-server: \(result.firstErrorLine)") }
+            throw UsageError.unexpectedResponse("`codex app-server` didn't answer")
+        }
+        return answer
+    }
+
+    private struct Envelope: Decodable {
+        let id: Int?
+    }
+}
+
+/// Codex plan limits, asked of Codex itself through `codex app-server`, so
+/// Optician never touches Codex's login, wherever Codex keeps it.
+public enum CodexUsage {
     public static func parse(_ output: Data, now: Date) throws -> ProviderUsage {
-        guard let answer = answer(in: output) else {
+        guard let line = CodexAppServer.answer(in: output),
+              let answer = try? JSONDecoder().decode(Message.self, from: line) else {
             throw UsageError.unexpectedResponse("`codex app-server` didn't answer the rate-limit request")
         }
         if let error = answer.error { throw mapped(error.message ?? "unknown error") }
@@ -41,16 +73,7 @@ public enum CodexUsage {
                              notes: notes(limitReached: limitReached, credits: credits), creditBalance: balance)
     }
 
-    /// The answer to the request, from the complete lines of output so far.
-    /// Codex may send notifications first; they have no id.
-    private static func answer(in output: Data) -> Message? {
-        let lines = output.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).dropLast()
-        return lines.lazy
-            .compactMap { try? JSONDecoder().decode(Message.self, from: Data($0)) }
-            .first { $0.id == answerID }
-    }
-
-    private static func mapped(_ message: String) -> UsageError {
+    static func mapped(_ message: String) -> UsageError {
         let lowered = message.lowercased()
         if lowered.contains("expired") { return .tokenExpired(CodexSource.expiredHint) }
         if ["log in", "login", "logged in", "sign in", "auth", "credential"].contains(where: lowered.contains) {
@@ -164,12 +187,8 @@ public struct CodexSource: UsageSource {
 
     public func fetch() async throws -> ProviderUsage {
         guard let codex = await tools.locate("codex") else { throw UsageError.notInstalled(Self.installHint) }
-        let command = Command(codex, ["app-server"], environment: await tools.environment(),
-                              input: CodexUsage.requests, isComplete: CodexUsage.hasAnswer, timeout: 30)
-        let result = try await runner.run(command)
-        if !CodexUsage.hasAnswer(result.stdout), result.status != 0 {
-            throw UsageError.commandFailed("codex app-server: \(result.firstErrorLine)")
-        }
-        return try CodexUsage.parse(result.stdout, now: now())
+        let command = CodexAppServer.command(codex, "account/rateLimits/read", environment: await tools.environment())
+        let answer = try await CodexAppServer.ask(runner, command)
+        return try CodexUsage.parse(answer + [10], now: now())
     }
 }

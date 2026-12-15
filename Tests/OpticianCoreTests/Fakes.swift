@@ -29,13 +29,14 @@ final class RunnerLog: @unchecked Sendable {
 /// Finds the named tools at made-up paths, and no others.
 struct FixedTools: ToolLocator {
     var available: Set<String> = ["claude", "codex", "agy"]
+    var extraEnvironment: [String: String] = [:]
 
     func locate(_ name: String) async -> URL? {
         available.contains(name) ? URL(fileURLWithPath: "/fake/bin/\(name)") : nil
     }
 
     func environment() async -> [String: String] {
-        ["PATH": "/fake/bin"]
+        extraEnvironment.merging(["PATH": "/fake/bin"]) { $1 }
     }
 }
 

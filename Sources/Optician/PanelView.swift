@@ -4,6 +4,7 @@ import OpticianCore
 /// The popover shown when the menu bar item is clicked.
 struct PanelView: View {
     let store: UsageStore
+    let agents: AgentStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -11,6 +12,8 @@ struct PanelView: View {
                 ProviderSection(provider: provider, state: store.states[provider] ?? .init())
                 Divider()
             }
+            AgentsSection(store: agents)
+            Divider()
             Footer(store: store)
         }
         .padding(14)
@@ -108,6 +111,81 @@ private struct PaceWarning: View {
                       systemImage: "chart.line.uptrend.xyaxis")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.orange)
+            }
+        }
+    }
+}
+
+/// How many agents are running, and on what.
+private struct AgentsSection: View {
+    let store: AgentStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Agents").font(.headline)
+                Spacer()
+                Text(store.updatedAt == nil ? "Looking…" : "\(store.total) running")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(store.providers, id: \.self) { provider in
+                let running = store.agents[provider] ?? []
+                if !running.isEmpty || store.errors[provider] != nil {
+                    ToolAgents(provider: provider, agents: running, error: store.errors[provider])
+                }
+            }
+            if store.updatedAt != nil, store.total == 0, store.errors.isEmpty {
+                Text("None running").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct ToolAgents: View {
+    static let shown = 4
+    let provider: Provider
+    let agents: [RunningAgent]
+    let error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(provider.displayName).font(.callout)
+                Text("\(agents.count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            ForEach(agents.prefix(Self.shown)) { AgentRow(agent: $0) }
+            if agents.count > Self.shown {
+                Text("+\(agents.count - Self.shown) more").font(.caption).foregroundStyle(.secondary)
+            }
+            if let error {
+                Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+private struct AgentRow: View {
+    let agent: RunningAgent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(agent.status == "idle" ? Color.secondary.opacity(0.5) : .green)
+                    .frame(width: 6, height: 6)
+                Text(agent.title).font(.caption).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
+                if let status = agent.status {
+                    Text(status).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            ForEach(Array(agent.subagents.enumerated()), id: \.offset) { _, subagent in
+                Text("↳ \(subagent)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 12)
             }
         }
     }

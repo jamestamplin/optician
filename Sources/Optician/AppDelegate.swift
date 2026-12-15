@@ -12,14 +12,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let freshEnough: TimeInterval = 60
 
     private let store: UsageStore
+    private let agents: AgentStore
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private let notifier = Notifier()
     private var titleTimer: Timer?
     private var observers: [NSObjectProtocol] = []
 
-    init(sources: [any UsageSource]) {
+    init(sources: [any UsageSource], agentSources: [any AgentSource]) {
         store = UsageStore(sources: sources)
+        agents = AgentStore(sources: agentSources)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -28,16 +30,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel(_:))
 
-        let panel = NSHostingController(rootView: PanelView(store: store))
+        let panel = NSHostingController(rootView: PanelView(store: store, agents: agents))
         panel.sizingOptions = .preferredContentSize
         popover.contentViewController = panel
         popover.behavior = .transient
 
         store.onChange = { [weak self] in self?.updateTitle() }
+        agents.onChange = { [weak self] in self?.updateTitle() }
         store.onAlert = { [weak self] in self?.notifier.post($0) }
         notifier.start()
         updateTitle()
         store.startPolling()
+        agents.startPolling()
 
         // Usage goes stale with age alone when a refresh hangs, and nothing
         // else redraws the title then.
@@ -64,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateTitle() {
         let compact = UserDefaults.standard.bool(forKey: Settings.compactTitle)
         statusItem.button?.attributedTitle = MenuBarTitle.make(from: store, now: .now, compact: compact)
-        statusItem.button?.toolTip = MenuBarTitle.tooltip(from: store)
+        statusItem.button?.toolTip = MenuBarTitle.tooltip(from: store, agents: agents)
     }
 
     private func didWake() {
@@ -86,5 +90,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // An accessory app must be active for a click elsewhere to close the popover.
         NSApp.activate()
         Task { await store.refreshStale(olderThan: Self.freshEnough) }
+        Task { await agents.refreshIfOlder(than: 15) }
     }
 }

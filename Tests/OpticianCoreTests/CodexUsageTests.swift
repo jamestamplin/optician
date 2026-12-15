@@ -70,15 +70,15 @@ struct CodexUsageParsingTests {
 struct CodexAnswerDetectionTests {
     @Test func waitsForTheAnswersWholeLine() {
         let partial = Data(#"{"id":1,"result":{}}\#n{"id":2,"result":{"rateLimits""#.utf8)
-        #expect(!CodexUsage.hasAnswer(partial))
+        #expect(!CodexAppServer.hasAnswer(partial))
     }
 
     @Test func spotsTheAnswerOnceItsLineIsComplete() {
-        #expect(CodexUsage.hasAnswer(Fixtures.codexAnswer))
+        #expect(CodexAppServer.hasAnswer(Fixtures.codexAnswer))
     }
 
     @Test func doesNotMistakeTheHandshakeForTheAnswer() {
-        #expect(!CodexUsage.hasAnswer(Data(#"{"id":1,"result":{}}"#.utf8 + [10])))
+        #expect(!CodexAppServer.hasAnswer(Data(#"{"id":1,"result":{}}"#.utf8 + [10])))
     }
 }
 

@@ -11,8 +11,10 @@ import OpticianCore
 /// `--promo FILE` renders the README and announcement image from demo readings.
 @MainActor
 enum Snapshot {
-    static func write(to directory: URL, sources: [any UsageSource], demo: Bool) async throws {
+    static func write(to directory: URL, sources: [any UsageSource], agentSources: [any AgentSource], demo: Bool) async throws {
         let (store, clock) = await loadedStore(sources: demo ? Demo.sources : sources, readings: demo ? 4 : 1)
+        let agents = AgentStore(sources: demo ? Demo.agentSources : agentSources)
+        await agents.refresh()
 
         for compact in [false, true] {
             let width = MenuBarTitle.make(from: store, now: clock, compact: compact).size().width
@@ -23,7 +25,7 @@ enum Snapshot {
             let content = VStack(alignment: .trailing, spacing: 6) {
                 TitlePreview(title: MenuBarTitle.make(from: store, now: clock, compact: false))
                 TitlePreview(title: MenuBarTitle.make(from: store, now: clock, compact: true))
-                PanelView(store: store)
+                PanelView(store: store, agents: agents)
                     .background(.background, in: RoundedRectangle(cornerRadius: 10))
             }
             .padding(10)
@@ -35,8 +37,10 @@ enum Snapshot {
 
     static func writePromo(to file: URL) async throws {
         let (store, clock) = await loadedStore(sources: Demo.sources, readings: 4)
+        let agents = AgentStore(sources: Demo.agentSources)
+        await agents.refresh()
         let title = MenuBarTitle.make(from: store, now: clock, compact: false)
-        try render(Promo(store: store, title: title), appearance: .darkAqua, to: file)
+        try render(Promo(store: store, agents: agents, title: title), appearance: .darkAqua, to: file)
     }
 
     /// A store fed `readings` refreshes, ten minutes apart on a fast-forwarded clock.
@@ -66,6 +70,7 @@ enum Snapshot {
 /// The README and announcement image: the menu bar and panel beside a short pitch.
 private struct Promo: View {
     let store: UsageStore
+    let agents: AgentStore
     let title: NSAttributedString
 
     var body: some View {
@@ -73,10 +78,10 @@ private struct Promo: View {
             MenuBarStrip(title: title)
             HStack(alignment: .top, spacing: 0) {
                 Pitch()
-                    .padding(.top, 72)
+                    .padding(.top, 150)
                     .padding(.leading, 64)
                 Spacer(minLength: 40)
-                PanelView(store: store)
+                PanelView(store: store, agents: agents)
                     .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
                     .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
@@ -85,7 +90,8 @@ private struct Promo: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(width: 1200, height: 640)
+        .padding(.bottom, 44)
+        .frame(width: 1200)
         .background(
             LinearGradient(colors: [Color(red: 0.16, green: 0.18, blue: 0.32), Color(red: 0.05, green: 0.06, blue: 0.11)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -141,7 +147,8 @@ private struct Pitch: View {
                 Feature(symbol: "menubar.rectangle", text: "Claude, Codex and Antigravity at a glance")
                 Feature(symbol: "chart.line.uptrend.xyaxis", text: "Warns when you're on pace to run out")
                 Feature(symbol: "bell.badge", text: "Notifies at 90%, on reset, and before credits run dry")
-                Feature(symbol: "key", text: "Uses the logins you already have")
+                Feature(symbol: "person.2", text: "Shows which agents are running, and on what")
+                Feature(symbol: "lock.shield", text: "Asks each tool's own CLI: never touches a token")
             }
             .padding(.top, 44)
             Text("github.com/jamestamplin/optician")
@@ -194,12 +201,29 @@ private enum Demo {
                     blocksWholeTool: blocks)
     }
 
+    struct Agents: AgentSource {
+        let provider: Provider
+        let agents: [RunningAgent]
+
+        func runningAgents() async throws -> [RunningAgent] { agents }
+    }
+
+    static let agentSources: [any AgentSource] = [
+        Agents(provider: .claude, agents: [
+            RunningAgent(id: "c1", title: "Menu bar usage widget", status: "busy", subagents: ["Adversarial review"]),
+            RunningAgent(id: "c2", title: "Billing service refactor", status: "busy"),
+            RunningAgent(id: "c3", title: "Docs site redesign", status: "idle"),
+        ]),
+        Agents(provider: .codex, agents: [RunningAgent(id: "x1", title: "Grill me on the handoff doc")]),
+        Agents(provider: .antigravity, agents: [RunningAgent(id: "a1", title: "voice-ux"), RunningAgent(id: "a2", title: "data-pipeline")]),
+    ]
+
     static let sources: [any UsageSource] = [
         Source(provider: .claude) { step in
             ProviderUsage(plan: "Max 20x", windows: [
                 window("Weekly", 52 + 2 * step, days: 1.4),
                 window("Weekly · Fable", 100, days: 1.4, blocks: false),
-            ], notes: ["Extra usage off (out of credits)"])
+            ])
         },
         Source(provider: .codex) { step in
             let balance = 4_000 - 130 * step

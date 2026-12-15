@@ -19,6 +19,11 @@ refresh failed, or it hasn't refreshed for 15 minutes).
 Notifications tell you when a limit passes 90%, when a full limit resets, and
 when Codex credits will run out within the hour.
 
+The panel also shows which agents are running, refreshed every minute: Claude
+Code sessions by name, busy or idle, with their unfinished sub-agents; Codex
+threads active in the last few minutes, with theirs; and Antigravity CLI
+workers by the folder they work in. Hover over the menu bar item for the count.
+
 Tick **Compact** in the panel for numbers only (`56 100 87`, in the order
 Claude, Codex, Antigravity), at 40% of the width; macOS hides menu bar items
 that don't fit beside the notch. Hover over either form for the names.
@@ -57,6 +62,11 @@ own login wherever it keeps it, file or Keychain.
 | Claude | `claude auth status --json` for the plan, then `claude -p /usage`: a local command that sends no prompt and costs nothing. It runs without saving a session, loading your settings or hooks, or starting MCP servers. |
 | Codex | `codex app-server`, the interface the Codex app uses, for `account/rateLimits/read` |
 | Antigravity | `agy usage --json` |
+
+Running agents come from `claude agents --json` and the records Claude Code
+keeps for each sub-agent, from `thread/list` on `codex app-server`, and from
+the process table for `agy`. Codex can't say which threads its app is running,
+so a thread updated in the last three minutes counts as running.
 
 Claude's `/usage` prints text meant for people, so a change in its wording can
 break the Claude section until Optician catches up; the other tools answer in
