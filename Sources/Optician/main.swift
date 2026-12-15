@@ -36,6 +36,15 @@ if let flag = CommandLine.arguments.firstIndex(of: "--snapshot"), flag + 1 < Com
     }
     RunLoop.main.run()
 }
+
+if let flag = CommandLine.arguments.firstIndex(of: "--promo"), flag + 1 < CommandLine.arguments.count {
+    let file = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
+    Task { @MainActor in
+        do { try await Snapshot.writePromo(to: file) } catch { print("Promo failed: \(error)") }
+        exit(0)
+    }
+    RunLoop.main.run()
+}
 #endif
 
 guard LaunchAgent.shouldKeepRunning() else { exit(0) }

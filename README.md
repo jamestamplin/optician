@@ -1,5 +1,7 @@
 # Optician
 
+![Optician's menu bar item and panel](docs/optician.png)
+
 Keeps an eye on your AI plan limits. A macOS menu bar item showing how much of
 your Claude, Codex and Antigravity plan limits you have used:
 
@@ -24,9 +26,13 @@ that don't fit beside the notch. Hover over either form for the names.
 ## Install
 
 ```sh
+git clone https://github.com/jamestamplin/optician.git
+cd optician
 ./scripts/install.sh     # build, install ~/Applications/Optician.app, start it
 ./scripts/uninstall.sh   # stop it, stop it starting at login, delete the app
 ```
+
+The first launch asks to send notifications.
 
 `install.sh` runs Optician as a launchd agent (`~/Library/LaunchAgents/local.optician.plist`):
 it starts at login and restarts after a crash, but **Quit** in the panel
@@ -86,6 +92,7 @@ starts the history afresh.
 ./scripts/test.sh                                          # tests
 swift build && .build/debug/Optician --print               # fetch once and print, no UI
 .build/debug/Optician --snapshot /tmp/optician [--demo]    # render the panel to PNGs; --demo shows projections
+.build/debug/Optician --promo docs/optician.png            # re-render the image at the top of this README
 ~/Applications/Optician.app/Contents/MacOS/Optician --test-notification   # post a sample alert
 /usr/bin/log show --predicate 'subsystem == "local.optician" AND process == "Optician"' --last 1h   # refreshes, errors, alerts
 ```
