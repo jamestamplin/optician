@@ -101,3 +101,7 @@ In zsh, plain `log` is a shell builtin, hence `/usr/bin/log`.
 
 `scripts/test.sh` points SwiftPM at the Swift Testing framework, which it
 can't find on its own when only the Command Line Tools are installed.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
