@@ -39,6 +39,30 @@ struct AlertTrackerTests {
         #expect(alerts(100, 3).map(\.title) == ["Codex Weekly has reset"])
     }
 
+    /// Claude drops a per-model limit from its response once it resets, rather than reporting 0%.
+    func claude(fable: Bool, weekly: Double) -> ProviderUsage {
+        var windows = [UsageWindow(label: "Weekly", usedPercent: weekly, resetsAt: Readings.reset, blocksWholeTool: true)]
+        if fable {
+            windows.append(UsageWindow(label: "Weekly · Fable", usedPercent: 100, resetsAt: Readings.reset, blocksWholeTool: false))
+        }
+        return ProviderUsage(windows: windows)
+    }
+
+    @Test func alertsWhenAFullWindowDisappearsAfterItsResetTime() {
+        var tracker = AlertTracker()
+        _ = tracker.update(.claude, usage: claude(fable: true, weekly: 56), creditsRunOut: nil, now: now)
+        let afterReset = Readings.reset.addingTimeInterval(60)
+        let raised = tracker.update(.claude, usage: claude(fable: false, weekly: 1), creditsRunOut: nil, now: afterReset)
+        #expect(raised.map(\.title) == ["Claude Weekly · Fable has reset"])
+    }
+
+    @Test func staysQuietWhenAFullWindowDisappearsBeforeItsResetTime() {
+        // Missing early is more likely a glitch in the response than a reset.
+        var tracker = AlertTracker()
+        _ = tracker.update(.claude, usage: claude(fable: true, weekly: 56), creditsRunOut: nil, now: now)
+        #expect(tracker.update(.claude, usage: claude(fable: false, weekly: 57), creditsRunOut: nil, now: now).isEmpty)
+    }
+
     @Test func warnsOnceWhenCreditsRunOutWithinAnHour() {
         var tracker = AlertTracker()
         let soon = now.addingTimeInterval(40 * 60)

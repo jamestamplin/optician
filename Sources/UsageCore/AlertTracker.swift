@@ -27,8 +27,9 @@ public struct AlertTracker: Sendable {
     /// The credit warning re-arms once the projection is this far away, or gone.
     static let creditRearm: TimeInterval = 2 * 60 * 60
 
-    /// Windows at or above `high` whose alert has fired, as "provider/label".
-    private var highWindows: Set<String> = []
+    /// Windows at or above `high` whose alert has fired, keyed "provider/label",
+    /// with when each resets.
+    private var highWindows: [String: Date?] = [:]
     private var seen: Set<Provider> = []
     private var warnedCredits: Set<Provider> = []
 
@@ -43,18 +44,29 @@ public struct AlertTracker: Sendable {
         for window in usage.windows {
             let key = "\(provider.rawValue)/\(window.label)"
             let name = "\(provider.displayName) \(window.label)"
-            if window.usedPercent >= Self.high, !highWindows.contains(key) {
-                highWindows.insert(key)
+            if window.usedPercent >= Self.high, highWindows[key] == nil {
+                highWindows[key] = window.resetsAt
                 if !firstReading {
                     let body = window.resetsAt.map { "Resets in \(UsageFormat.countdown(to: $0, from: now))." } ?? ""
                     alerts.append(UsageAlert(title: "\(name) at \(UsageFormat.percent(window.usedPercent))", body: body))
                 }
-            } else if window.usedPercent < Self.reset, highWindows.remove(key) != nil {
+            } else if window.usedPercent < Self.reset, highWindows.removeValue(forKey: key) != nil {
                 alerts.append(UsageAlert(title: "\(name) has reset",
                                          body: "Now at \(UsageFormat.percent(window.usedPercent)) used."))
             } else if window.usedPercent < Self.rearm {
-                highWindows.remove(key)
+                highWindows.removeValue(forKey: key)
             }
+        }
+
+        // Claude drops a per-model limit from its response once it resets,
+        // rather than reporting 0%. A full window gone after its reset time has
+        // reset; gone before it, the response more likely glitched.
+        let present = Set(usage.windows.map { "\(provider.rawValue)/\($0.label)" })
+        for (key, resetsAt) in highWindows where key.hasPrefix("\(provider.rawValue)/") && !present.contains(key) {
+            guard let resetsAt, resetsAt <= now else { continue }
+            highWindows.removeValue(forKey: key)
+            let label = key.dropFirst(provider.rawValue.count + 1)
+            alerts.append(UsageAlert(title: "\(provider.displayName) \(label) has reset", body: "Available again."))
         }
 
         if let runOut = creditsRunOut, runOut.timeIntervalSince(now) <= Self.creditWarning {
