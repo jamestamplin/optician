@@ -50,10 +50,13 @@ public final class UsageStore {
     private let sources: [any UsageSource]
     private let now: () -> Date
     @ObservationIgnored private var histories: [Provider: UsageHistory] = [:]
+    @ObservationIgnored private var alertTracker = AlertTracker()
     @ObservationIgnored private var pollers: [Task<Void, Never>] = []
 
     /// Called after every change, for the parts of the app outside SwiftUI.
     @ObservationIgnored public var onChange: (() -> Void)?
+    /// Called with each alert `AlertTracker` raises.
+    @ObservationIgnored public var onAlert: ((UsageAlert) -> Void)?
 
     public init(sources: [any UsageSource], now: @escaping () -> Date = Date.init) {
         self.sources = sources
@@ -109,7 +112,11 @@ public final class UsageStore {
         onChange?()
         do {
             let usage = try await source.fetch()
-            states[provider] = projected(usage, for: provider)
+            let state = projected(usage, for: provider)
+            states[provider] = state
+            for alert in alertTracker.update(provider, usage: usage, creditsRunOut: state.creditsRunOut, now: now()) {
+                onAlert?(alert)
+            }
             log.info("\(provider.displayName, privacy: .public): \(usage.headlinePercent ?? -1, privacy: .public)% used")
         } catch {
             states[provider]?.error = error.localizedDescription

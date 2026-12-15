@@ -16,6 +16,17 @@ if CommandLine.arguments.contains("--print") {
     RunLoop.main.run()
 }
 
+if CommandLine.arguments.contains("--test-notification") {
+    // Posts one sample alert, to check notifications reach the screen. Run the
+    // installed copy: macOS grants notification permission per app bundle.
+    Task { @MainActor in
+        Notifier().post(UsageAlert(title: "UsageBar test", body: "Notifications work."))
+        try? await Task.sleep(for: .seconds(2))
+        exit(0)
+    }
+    RunLoop.main.run()
+}
+
 #if DEBUG
 if let flag = CommandLine.arguments.firstIndex(of: "--snapshot"), flag + 1 < CommandLine.arguments.count {
     let directory = URL(fileURLWithPath: CommandLine.arguments[flag + 1])

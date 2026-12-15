@@ -4,7 +4,7 @@ import SwiftUI
 import UsageCore
 
 /// Read with: /usr/bin/log show --predicate 'subsystem == "local.usagebar"' --info --debug --last 1h
-private let log = Logger(subsystem: "local.usagebar", category: "app")
+let log = Logger(subsystem: "local.usagebar", category: "app")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store: UsageStore
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
+    private let notifier = Notifier()
     private var titleTimer: Timer?
 
     init(sources: [any UsageSource]) {
@@ -30,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
 
         store.onChange = { [weak self] in self?.updateTitle() }
+        store.onAlert = { [weak self] in self?.notifier.post($0) }
+        notifier.start()
         updateTitle()
         store.startPolling()
 
