@@ -45,10 +45,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         titleTimer?.tolerance = 10
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(settingsChanged), name: UserDefaults.didChangeNotification, object: nil)
     }
 
     private func updateTitle() {
-        statusItem.button?.attributedTitle = MenuBarTitle.make(from: store, now: .now)
+        let compact = UserDefaults.standard.bool(forKey: Settings.compactTitle)
+        statusItem.button?.attributedTitle = MenuBarTitle.make(from: store, now: .now, compact: compact)
+        statusItem.button?.toolTip = MenuBarTitle.tooltip(from: store)
+    }
+
+    /// The panel's Compact checkbox writes to UserDefaults.
+    @objc private func settingsChanged() {
+        updateTitle()
     }
 
     @objc private func didWake() {

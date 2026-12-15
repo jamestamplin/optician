@@ -121,6 +121,7 @@ private struct Meter: View {
 
 private struct Footer: View {
     let store: UsageStore
+    @AppStorage(Settings.compactTitle) private var compact = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -136,6 +137,10 @@ private struct Footer: View {
                 }
                 .disabled(store.isRefreshing)
                 .help("Refresh now")
+                Toggle("Compact", isOn: $compact)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .help("Numbers only in the menu bar, in the order Claude, Codex, Antigravity")
                 Button("Quit") { NSApp.terminate(nil) }
             }
             .buttonStyle(.borderless)

@@ -18,10 +18,15 @@ enum Snapshot {
             clock.addTimeInterval(10 * 60)
         }
 
+        for compact in [false, true] {
+            let width = MenuBarTitle.make(from: store, now: clock, compact: compact).size().width
+            print("\(compact ? "compact" : "full") title: \(Int(width.rounded()))pt wide")
+        }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let content = VStack(alignment: .trailing, spacing: 6) {
-                TitlePreview(title: MenuBarTitle.make(from: store, now: clock))
+                TitlePreview(title: MenuBarTitle.make(from: store, now: clock, compact: false))
+                TitlePreview(title: MenuBarTitle.make(from: store, now: clock, compact: true))
                 PanelView(store: store)
                     .background(.background, in: RoundedRectangle(cornerRadius: 10))
             }

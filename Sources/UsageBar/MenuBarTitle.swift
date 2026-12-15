@@ -1,7 +1,14 @@
 import AppKit
 import UsageCore
 
-/// The status item's text, such as "CL 56%  CX 100%  AG 87%". A number turns
+/// Settings kept in UserDefaults.
+enum Settings {
+    /// Numbers only in the menu bar, for crowded menu bars.
+    static let compactTitle = "compactTitle"
+}
+
+/// The status item's text, such as "CL 56%  CX 100%  AG 87%", or "56 100 87"
+/// when compact, which takes about half the width. A number turns
 /// orange at 75%, or sooner when projected to run out before it resets; red at
 /// 90%; and grey when it is stale: its last refresh failed, or it hasn't
 /// refreshed in 15 minutes.
@@ -10,21 +17,33 @@ enum MenuBarTitle {
     static let staleAfter: TimeInterval = 15 * 60
 
     @MainActor
-    static func make(from store: UsageStore, now: Date) -> NSAttributedString {
+    static func make(from store: UsageStore, now: Date, compact: Bool) -> NSAttributedString {
         let title = NSMutableAttributedString()
         for (index, provider) in store.providers.enumerated() {
-            if index > 0 { title.append(NSAttributedString(string: "  ")) }
-            title.append(NSAttributedString(string: provider.tag + " ", attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]))
-            let (text, color) = value(for: store.states[provider] ?? .init(), now: now)
+            if index > 0 { title.append(NSAttributedString(string: compact ? " " : "  ")) }
+            if !compact {
+                title.append(NSAttributedString(string: provider.tag + " ", attributes: [
+                    .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ]))
+            }
+            var (text, color) = value(for: store.states[provider] ?? .init(), now: now)
+            if compact { text = text.replacingOccurrences(of: "%", with: "") }
             title.append(NSAttributedString(string: text, attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
                 .foregroundColor: color,
             ]))
         }
         return title
+    }
+
+    /// Names every number, which the compact title leaves to its order.
+    @MainActor
+    static func tooltip(from store: UsageStore) -> String {
+        store.providers.map { provider in
+            let percent = store.states[provider]?.usage?.headlinePercent
+            return "\(provider.displayName) \(percent.map(UsageFormat.percent) ?? "–")"
+        }.joined(separator: " · ")
     }
 
     private static func value(for state: UsageStore.State, now: Date) -> (String, NSColor) {

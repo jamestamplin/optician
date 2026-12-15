@@ -17,6 +17,10 @@ refresh failed, or it hasn't refreshed for 15 minutes).
 Notifications tell you when a limit passes 90%, when a full limit resets, and
 when Codex credits will run out within the hour.
 
+Tick **Compact** in the panel for numbers only (`56 100 87`, in the order
+Claude, Codex, Antigravity), at 40% of the width; macOS hides menu bar items
+that don't fit beside the notch. Hover over either form for the names.
+
 ## Install
 
 ```sh
