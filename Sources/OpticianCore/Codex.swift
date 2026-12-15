@@ -90,7 +90,7 @@ public enum CodexUsage {
     }
 }
 
-/// A number sent either as a JSON number or as a string ("4258.53"); nil if neither.
+/// A number sent either as a JSON number or as a string ("1234.50"); nil if neither.
 struct LenientNumber: Decodable {
     let value: Double?
 
