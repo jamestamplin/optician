@@ -33,6 +33,12 @@ struct ClaudeUsageParsingTests {
         #expect(usage.windows.map(\.label) == ["5-hour", "Weekly", "Weekly · Opus"])
     }
 
+    @Test func fallsBackToNamedWindowsWhenTheLimitsArrayIsEmpty() throws {
+        let body = Data(#"{"seven_day": {"utilization": 40.0, "resets_at": null}, "limits": []}"#.utf8)
+        let usage = try ClaudeUsage.parse(body)
+        #expect(usage.windows.map(\.label) == ["Weekly"])
+    }
+
     @Test func rejectsANonJSONBody() {
         #expect(throws: UsageError.self) { try ClaudeUsage.parse(Data("<html>".utf8)) }
     }

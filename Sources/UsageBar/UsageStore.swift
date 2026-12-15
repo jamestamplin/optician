@@ -38,10 +38,11 @@ final class UsageStore {
         return dates.contains(nil) ? nil : dates.compactMap { $0 }.min()
     }
 
+    /// Refreshes every tool not already refreshing, so one that hangs
+    /// doesn't hold up the others.
     func refresh() async {
-        guard !isRefreshing else { return }
         await withTaskGroup(of: Void.self) { group in
-            for source in sources {
+            for source in sources where states[source.provider]?.isRefreshing == false {
                 group.addTask { await self.refresh(source) }
             }
         }

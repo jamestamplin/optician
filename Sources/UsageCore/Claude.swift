@@ -11,7 +11,8 @@ public enum ClaudeUsage {
         } catch {
             throw UsageError.unexpectedResponse("Claude usage was not the expected JSON")
         }
-        let windows = response.limits.map { $0.compactMap(window(from:)) } ?? legacyWindows(response)
+        let fromLimits = response.limits?.compactMap(window(from:)) ?? []
+        let windows = fromLimits.isEmpty ? legacyWindows(response) : fromLimits
         return ProviderUsage(windows: windows, notes: notes(response))
     }
 

@@ -2,7 +2,7 @@ import AppKit
 import UsageCore
 
 /// The status item's text, such as "CL 56%  CX 100%  AG 87%". A number turns
-/// orange at 75% and red at 90%.
+/// orange at 75% and red at 90%, and grey while its last refresh failed.
 enum MenuBarTitle {
     @MainActor
     static func make(from store: UsageStore) -> NSAttributedString {
@@ -23,11 +23,12 @@ enum MenuBarTitle {
     }
 
     private static func value(for state: UsageStore.State?) -> (String, NSColor) {
+        let failed = state?.error != nil
         if let percent = state?.usage?.headlinePercent {
-            return (UsageFormat.percent(percent), color(for: Severity(percent: percent)))
+            return (UsageFormat.percent(percent), failed ? .tertiaryLabelColor : color(for: Severity(percent: percent)))
         }
-        if state?.error != nil { return ("–", .secondaryLabelColor) }
-        return ("…", .secondaryLabelColor)
+        let loading = state?.usage == nil && !failed
+        return (loading ? "…" : "–", .secondaryLabelColor)
     }
 
     private static func color(for severity: Severity) -> NSColor {
