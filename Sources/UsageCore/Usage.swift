@@ -43,7 +43,7 @@ public struct UsageWindow: Equatable, Sendable {
 
 /// How close a window is to its limit. The thresholds are the ones Claude's
 /// usage API reports for its own meter.
-public enum Severity: Sendable {
+public enum Severity: Comparable, Sendable {
     case normal, warning, critical
 
     public init(percent: Double) {
@@ -60,19 +60,26 @@ public struct ProviderUsage: Equatable, Sendable {
     public var plan: String?
     public var windows: [UsageWindow]
     public var notes: [String]
+    /// Pay-as-you-go credits left, where the tool has them (Codex).
+    public var creditBalance: Double?
 
-    public init(plan: String? = nil, windows: [UsageWindow], notes: [String] = []) {
+    public init(plan: String? = nil, windows: [UsageWindow], notes: [String] = [], creditBalance: Double? = nil) {
         self.plan = plan
         self.windows = windows
         self.notes = notes
+        self.creditBalance = creditBalance
     }
 
-    /// The number for the menu bar: the fullest window that blocks the whole
-    /// tool. When no window does (Antigravity limits each model group
-    /// separately), the fullest window of all.
-    public var headlinePercent: Double? {
+    /// The windows the menu bar number speaks for: those that block the whole
+    /// tool. When none does (Antigravity limits each model group separately), all of them.
+    public var headlineWindows: [UsageWindow] {
         let blocking = windows.filter(\.blocksWholeTool)
-        return (blocking.isEmpty ? windows : blocking).map(\.usedPercent).max()
+        return blocking.isEmpty ? windows : blocking
+    }
+
+    /// The number for the menu bar: the fullest headline window.
+    public var headlinePercent: Double? {
+        headlineWindows.map(\.usedPercent).max()
     }
 }
 

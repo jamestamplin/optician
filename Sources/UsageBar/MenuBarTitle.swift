@@ -2,8 +2,9 @@ import AppKit
 import UsageCore
 
 /// The status item's text, such as "CL 56%  CX 100%  AG 87%". A number turns
-/// orange at 75% and red at 90%, and grey when it is stale: its last refresh
-/// failed, or it hasn't refreshed in 15 minutes.
+/// orange at 75%, or sooner when projected to run out before it resets; red at
+/// 90%; and grey when it is stale: its last refresh failed, or it hasn't
+/// refreshed in 15 minutes.
 enum MenuBarTitle {
     /// Three polls missed.
     static let staleAfter: TimeInterval = 15 * 60
@@ -32,7 +33,7 @@ enum MenuBarTitle {
             return (loading ? "…" : "–", .secondaryLabelColor)
         }
         let stale = state.isStale(at: now, maxAge: staleAfter)
-        return (UsageFormat.percent(percent), stale ? .tertiaryLabelColor : color(for: Severity(percent: percent)))
+        return (UsageFormat.percent(percent), stale ? .tertiaryLabelColor : color(for: state.headlineSeverity ?? .normal))
     }
 
     private static func color(for severity: Severity) -> NSColor {

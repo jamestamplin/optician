@@ -34,9 +34,14 @@ private struct ProviderSection: View {
                 if state.isRefreshing { ProgressView().controlSize(.mini) }
             }
             if let usage = state.usage {
-                ForEach(usage.windows, id: \.label) { WindowRow(window: $0) }
+                ForEach(usage.windows, id: \.label) { window in
+                    WindowRow(window: window, severity: state.severity(of: window), runOut: state.runOuts[window.label])
+                }
                 ForEach(usage.notes, id: \.self) { note in
                     Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+                if let creditsRunOut = state.creditsRunOut {
+                    PaceWarning(subject: "Credits run", date: creditsRunOut)
                 }
             } else if state.error == nil {
                 Text("Loading…").font(.caption).foregroundStyle(.secondary)
@@ -53,6 +58,9 @@ private struct ProviderSection: View {
 
 private struct WindowRow: View {
     let window: UsageWindow
+    let severity: Severity
+    /// When the window runs out at the current pace, if before it resets.
+    let runOut: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -61,10 +69,10 @@ private struct WindowRow: View {
                 Spacer()
                 Text(UsageFormat.percent(window.usedPercent))
                     .font(.callout.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(window.severity.color)
+                    .foregroundStyle(severity.color)
             }
             HStack(spacing: 8) {
-                Meter(fraction: window.usedPercent / 100, color: window.severity.color)
+                Meter(fraction: window.usedPercent / 100, color: severity.color)
                 if let resetsAt = window.resetsAt {
                     // Re-render each minute so the countdown stays current while open.
                     TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -75,6 +83,24 @@ private struct WindowRow: View {
                     .frame(width: 92, alignment: .trailing)
                 }
             }
+            if let runOut {
+                PaceWarning(subject: "Runs", date: runOut)
+            }
+        }
+    }
+}
+
+/// "Runs out in 4h 10m at this pace", counting down while the panel is open.
+private struct PaceWarning: View {
+    let subject: String
+    let date: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            Label("\(subject) out in \(UsageFormat.countdown(to: date, from: context.date)) at this pace",
+                  systemImage: "chart.line.uptrend.xyaxis")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.orange)
         }
     }
 }

@@ -23,7 +23,11 @@ public enum CodexUsage {
                 )
             }
         guard !windows.isEmpty else { throw UsageError.unexpectedResponse("no limits in the Codex response") }
-        return ProviderUsage(plan: response.plan_type.map(planName), windows: windows, notes: notes(response))
+        let credits = response.credits
+        let balance = credits?.has_credits == true && credits?.unlimited != true
+            ? credits?.balance.flatMap(Double.init) : nil
+        return ProviderUsage(plan: response.plan_type.map(planName), windows: windows, notes: notes(response),
+                             creditBalance: balance)
     }
 
     private static func periodLabel(seconds: Int?) -> String {

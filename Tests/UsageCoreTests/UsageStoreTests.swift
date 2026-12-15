@@ -20,6 +20,10 @@ struct ScriptedSource: UsageSource {
     let script: Script
 
     init(_ provider: Provider, _ results: Result<ProviderUsage, UsageError>...) {
+        self.init(provider, results)
+    }
+
+    init(_ provider: Provider, _ results: [Result<ProviderUsage, UsageError>]) {
         self.provider = provider
         script = Script(results)
     }

@@ -18,8 +18,23 @@ public final class UsageStore {
         public var consecutiveFailures = 0
         /// Whether the last error could clear by itself, so retrying soon may help.
         public var lastErrorIsTransient = false
+        /// For each window projected to run out before it resets, when, at the last hour's pace.
+        public var runOuts: [String: Date] = [:]
+        /// When the credit balance runs out at the last hour's pace.
+        public var creditsRunOut: Date?
 
         public init() {}
+
+        /// How alarming a window should look: by how full it is, and at least a
+        /// warning when projected to run out before it resets.
+        public func severity(of window: UsageWindow) -> Severity {
+            runOuts[window.label] == nil ? window.severity : max(window.severity, .warning)
+        }
+
+        /// How alarming the menu bar number should look: the worst headline window.
+        public var headlineSeverity: Severity? {
+            usage?.headlineWindows.map(severity(of:)).max()
+        }
 
         /// Whether the usage shown can't be trusted as current: never loaded,
         /// last refresh failed, or not refreshed within `maxAge` (a refresh
@@ -33,13 +48,16 @@ public final class UsageStore {
     public private(set) var states: [Provider: State]
     public let providers: [Provider]
     private let sources: [any UsageSource]
+    private let now: () -> Date
+    @ObservationIgnored private var histories: [Provider: UsageHistory] = [:]
     @ObservationIgnored private var pollers: [Task<Void, Never>] = []
 
     /// Called after every change, for the parts of the app outside SwiftUI.
     @ObservationIgnored public var onChange: (() -> Void)?
 
-    public init(sources: [any UsageSource]) {
+    public init(sources: [any UsageSource], now: @escaping () -> Date = Date.init) {
         self.sources = sources
+        self.now = now
         providers = sources.map(\.provider)
         states = Dictionary(uniqueKeysWithValues: sources.map { ($0.provider, State()) })
     }
@@ -78,7 +96,7 @@ public final class UsageStore {
     }
 
     public func refreshIfOlder(than age: TimeInterval) async {
-        guard let oldest = oldestUpdate, Date.now.timeIntervalSince(oldest) < age else {
+        guard let oldest = oldestUpdate, now().timeIntervalSince(oldest) < age else {
             await refresh()
             return
         }
@@ -91,7 +109,7 @@ public final class UsageStore {
         onChange?()
         do {
             let usage = try await source.fetch()
-            states[provider] = State(usage: usage, updatedAt: .now)
+            states[provider] = projected(usage, for: provider)
             log.info("\(provider.displayName, privacy: .public): \(usage.headlinePercent ?? -1, privacy: .public)% used")
         } catch {
             states[provider]?.error = error.localizedDescription
@@ -104,11 +122,26 @@ public final class UsageStore {
     }
 }
 
-extension UsageStore.State {
-    init(usage: ProviderUsage, updatedAt: Date) {
-        self.init()
-        self.usage = usage
-        self.updatedAt = updatedAt
+extension UsageStore {
+    /// Records a successful reading and projects when each limit runs out.
+    private func projected(_ usage: ProviderUsage, for provider: Provider) -> State {
+        let date = now()
+        var history = histories[provider] ?? UsageHistory()
+        history.record(usage, at: date)
+        histories[provider] = history
+
+        var state = State()
+        state.usage = usage
+        state.updatedAt = date
+        // A projection past the reset doesn't matter: the window empties first.
+        // Without a reset, a week out is too far to extrapolate an hour's pace.
+        let horizon = date.addingTimeInterval(7 * 86_400)
+        for window in usage.windows {
+            guard let runOut = history.runOut(of: window.label), runOut < (window.resetsAt ?? horizon) else { continue }
+            state.runOuts[window.label] = runOut
+        }
+        state.creditsRunOut = history.creditsRunOut().flatMap { $0 < horizon ? $0 : nil }
+        return state
     }
 }
 

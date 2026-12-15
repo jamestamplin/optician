@@ -20,7 +20,7 @@ if CommandLine.arguments.contains("--print") {
 if let flag = CommandLine.arguments.firstIndex(of: "--snapshot"), flag + 1 < CommandLine.arguments.count {
     let directory = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
     Task { @MainActor in
-        do { try await Snapshot.write(to: directory, sources: sources) } catch { print("Snapshot failed: \(error)") }
+        do { try await Snapshot.write(to: directory, sources: sources, demo: CommandLine.arguments.contains("--demo")) } catch { print("Snapshot failed: \(error)") }
         exit(0)
     }
     RunLoop.main.run()
