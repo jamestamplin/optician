@@ -1,0 +1,66 @@
+import Foundation
+import Observation
+import UsageCore
+
+/// The latest usage of every tool, refreshed on demand.
+@MainActor @Observable
+final class UsageStore {
+    struct State {
+        var usage: ProviderUsage?
+        /// The last refresh's error. Earlier usage stays visible alongside it.
+        var error: String?
+        var updatedAt: Date?
+        var isRefreshing = false
+    }
+
+    private(set) var states: [Provider: State]
+    let providers: [Provider]
+    private let sources: [any UsageSource]
+
+    /// Called after every change, for the parts of the app outside SwiftUI.
+    @ObservationIgnored var onChange: (() -> Void)?
+
+    init(sources: [any UsageSource]) {
+        self.sources = sources
+        providers = sources.map(\.provider)
+        states = Dictionary(uniqueKeysWithValues: sources.map { ($0.provider, State()) })
+    }
+
+    var isRefreshing: Bool { states.values.contains(where: \.isRefreshing) }
+
+    /// When the tool refreshed least recently was last refreshed.
+    var oldestUpdate: Date? {
+        let dates = states.values.map(\.updatedAt)
+        return dates.contains(nil) ? nil : dates.compactMap { $0 }.min()
+    }
+
+    func refresh() async {
+        guard !isRefreshing else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for source in sources {
+                group.addTask { await self.refresh(source) }
+            }
+        }
+    }
+
+    func refreshIfOlder(than age: TimeInterval) async {
+        guard let oldest = oldestUpdate, Date.now.timeIntervalSince(oldest) < age else {
+            await refresh()
+            return
+        }
+    }
+
+    private func refresh(_ source: any UsageSource) async {
+        let provider = source.provider
+        states[provider]?.isRefreshing = true
+        onChange?()
+        do {
+            let usage = try await source.fetch()
+            states[provider] = State(usage: usage, error: nil, updatedAt: .now)
+        } catch {
+            states[provider]?.error = error.localizedDescription
+        }
+        states[provider]?.isRefreshing = false
+        onChange?()
+    }
+}
