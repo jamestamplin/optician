@@ -47,7 +47,11 @@ on data more than a minute old.
 ```sh
 ./scripts/test.sh                                          # tests
 swift build && .build/debug/UsageBar --print               # fetch once and print, no UI
+.build/debug/UsageBar --snapshot /tmp/usagebar             # render the panel to PNGs, light and dark
+/usr/bin/log show --predicate 'subsystem == "local.usagebar"' --info --last 1h   # refresh results and errors
 ```
+
+In zsh, plain `log` is a shell builtin, hence `/usr/bin/log`.
 
 `scripts/test.sh` points SwiftPM at the Swift Testing framework, which it
 can't find on its own when only the Command Line Tools are installed.

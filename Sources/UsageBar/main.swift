@@ -13,8 +13,19 @@ if CommandLine.arguments.contains("--print") {
         }
         exit(0)
     }
-    dispatchMain()
+    RunLoop.main.run()
 }
+
+#if DEBUG
+if let flag = CommandLine.arguments.firstIndex(of: "--snapshot"), flag + 1 < CommandLine.arguments.count {
+    let directory = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
+    Task { @MainActor in
+        do { try await Snapshot.write(to: directory, sources: sources) } catch { print("Snapshot failed: \(error)") }
+        exit(0)
+    }
+    RunLoop.main.run()
+}
+#endif
 
 let app = NSApplication.shared
 let delegate = AppDelegate(sources: sources)

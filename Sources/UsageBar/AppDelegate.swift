@@ -47,14 +47,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func didWake() {
-        refresh()
+        // The network is often still reconnecting right after wake.
+        Task {
+            try? await Task.sleep(for: .seconds(10))
+            await store.refresh()
+        }
     }
 
     @objc private func togglePanel(_ sender: NSStatusBarButton) {
         if popover.isShown {
+            log.debug("Closing panel")
             popover.performClose(sender)
             return
         }
+        log.debug("Opening panel")
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         // An accessory app must be active for a click elsewhere to close the popover.
         NSApp.activate()

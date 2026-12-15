@@ -1,6 +1,10 @@
 import Foundation
 import Observation
+import os
 import UsageCore
+
+/// Read with: log show --predicate 'subsystem == "local.usagebar"' --info --debug --last 1h
+let log = Logger(subsystem: "local.usagebar", category: "app")
 
 /// The latest usage of every tool, refreshed on demand.
 @MainActor @Observable
@@ -57,8 +61,10 @@ final class UsageStore {
         do {
             let usage = try await source.fetch()
             states[provider] = State(usage: usage, error: nil, updatedAt: .now)
+            log.info("\(provider.displayName, privacy: .public): \(usage.headlinePercent ?? -1, privacy: .public)% used")
         } catch {
             states[provider]?.error = error.localizedDescription
+            log.error("\(provider.displayName, privacy: .public) refresh failed: \(error.localizedDescription, privacy: .public)")
         }
         states[provider]?.isRefreshing = false
         onChange?()
