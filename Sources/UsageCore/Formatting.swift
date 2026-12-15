@@ -3,8 +3,10 @@ import Foundation
 public enum UsageFormat {
     /// Time left until `date`, to the two largest units: "49m", "1h 32m", "5d 23h".
     public static func countdown(to date: Date, from now: Date) -> String {
-        let seconds = Int(date.timeIntervalSince(now))
-        guard seconds > 0 else { return "now" }
+        let interval = date.timeIntervalSince(now)
+        guard !interval.isNaN, interval > 0 else { return "now" }
+        // Capped so a nonsense date from an API can't overflow Int and crash.
+        let seconds = Int(min(interval, 9_999 * 86_400))
         let minutes = max(1, seconds / 60)
         let (days, hours) = (minutes / 1_440, minutes / 60 % 24)
         if days > 0 { return "\(days)d \(hours)h" }
@@ -13,7 +15,9 @@ public enum UsageFormat {
     }
 
     public static func percent(_ value: Double) -> String {
-        "\(Int(value.rounded()))%"
+        guard value.isFinite else { return "–" }
+        // Clamped so a nonsense number from an API can't overflow Int and crash.
+        return "\(Int(min(max(value, -9_999), 9_999).rounded()))%"
     }
 
     /// A plain-text summary of one tool's usage, for `UsageBar --print`.

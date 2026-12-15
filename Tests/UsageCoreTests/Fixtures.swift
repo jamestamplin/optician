@@ -46,7 +46,7 @@ enum Fixtures {
         "secondary_window": null
       },
       "additional_rate_limits": null,
-      "credits": {"has_credits": true, "unlimited": false, "balance": "4258.5290200000"}
+      "credits": {"has_credits": true, "unlimited": false, "balance": "1234.5000000000"}
     }
     """#.utf8)
 

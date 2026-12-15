@@ -12,10 +12,14 @@ public enum AntigravityUsage {
             throw UsageError.unexpectedResponse(message.flatMap { $0.isEmpty ? nil : $0 } ?? "status \(response.status ?? "missing")")
         }
         let windows = groups.flatMap { group in
-            group.buckets.map { bucket in
-                UsageWindow(
-                    label: "\(shortGroupName(group.name)) · \(periodLabel(bucket))",
-                    usedPercent: (1 - bucket.remaining_fraction) * 100,
+            let groupName = shortGroupName(group.name ?? "Models")
+            return (group.buckets ?? []).compactMap { bucket -> UsageWindow? in
+                guard let remaining = bucket.remaining_fraction else { return nil }
+                let label = "\(groupName) · \(periodLabel(bucket))"
+                return UsageWindow(
+                    id: bucket.id ?? label,
+                    label: label,
+                    usedPercent: (1 - remaining) * 100,
                     resetsAt: bucket.reset_time.flatMap(ISODate.parse),
                     blocksWholeTool: false
                 )
@@ -40,16 +44,18 @@ public enum AntigravityUsage {
     }
 
     private struct Response: Decodable {
+        /// All optional, so one odd bucket or group is skipped rather than sinking the rest.
         struct Bucket: Decodable {
+            let id: String?
             let name: String?
             let window: String?
-            let remaining_fraction: Double
+            let remaining_fraction: Double?
             let reset_time: String?
         }
 
         struct Group: Decodable {
-            let name: String
-            let buckets: [Bucket]
+            let name: String?
+            let buckets: [Bucket]?
         }
 
         struct Command: Decodable {
@@ -66,15 +72,22 @@ public enum AntigravityUsage {
 public struct AntigravitySource: UsageSource {
     public let provider = Provider.antigravity
 
-    static let installHint = "Antigravity CLI (`agy`) not found."
+    static let installHint = "Antigravity CLI (`agy`) not found. Installed somewhere else? See the README."
 
-    /// Where the installer puts `agy`. An app started from Finder doesn't get
-    /// the shell's PATH, so it looks in these places itself.
-    public static let defaultCandidates: [URL] = {
+    /// Settings key for where `agy` lives, when it's somewhere unusual.
+    public static let pathSetting = "agyPath"
+
+    /// Where to look for `agy`: the `agyPath` setting if set, then where the
+    /// installer puts it. An app started from Finder doesn't get the shell's
+    /// PATH, so it can't just search that.
+    public static var defaultCandidates: [URL] {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        return [home.appending(path: ".local/bin/agy"), URL(fileURLWithPath: "/opt/homebrew/bin/agy"),
-                URL(fileURLWithPath: "/usr/local/bin/agy")]
-    }()
+        let configured = UserDefaults.standard.string(forKey: pathSetting).map { URL(fileURLWithPath: $0) }
+        return [configured].compactMap { $0 } + [
+            home.appending(path: ".local/bin/agy"), URL(fileURLWithPath: "/opt/homebrew/bin/agy"),
+            URL(fileURLWithPath: "/usr/local/bin/agy"),
+        ]
+    }
 
     private let runner: CommandRunner
     private let candidates: [URL]

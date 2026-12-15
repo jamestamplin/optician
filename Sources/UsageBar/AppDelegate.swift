@@ -3,7 +3,7 @@ import os
 import SwiftUI
 import UsageCore
 
-/// Read with: /usr/bin/log show --predicate 'subsystem == "local.usagebar"' --info --debug --last 1h
+/// Read with: /usr/bin/log show --predicate 'subsystem == "local.usagebar" AND process == "UsageBar"' --last 1h
 let log = Logger(subsystem: "local.usagebar", category: "app")
 
 @MainActor
@@ -16,13 +16,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     private let notifier = Notifier()
     private var titleTimer: Timer?
+    private var observers: [NSObjectProtocol] = []
 
     init(sources: [any UsageSource]) {
         store = UsageStore(sources: sources)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        LaunchAgent.removeLegacyLoginItem()
+        // With no windows open, AppKit could otherwise decide the app is idle and quit it.
+        ProcessInfo.processInfo.disableAutomaticTermination("Shows usage in the menu bar")
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel(_:))
 
@@ -43,10 +45,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in self?.updateTitle() }
         }
         titleTimer?.tolerance = 10
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(settingsChanged), name: UserDefaults.didChangeNotification, object: nil)
+
+        // Delivered on the main queue: UserDefaults posts its notification on
+        // whichever thread made the change, and this class lives on the main actor.
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didWake() }
+        })
+        // The panel's Compact checkbox writes to UserDefaults.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateTitle() }
+        })
     }
 
     private func updateTitle() {
@@ -55,12 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.toolTip = MenuBarTitle.tooltip(from: store)
     }
 
-    /// The panel's Compact checkbox writes to UserDefaults.
-    @objc private func settingsChanged() {
-        updateTitle()
-    }
-
-    @objc private func didWake() {
+    private func didWake() {
         // The network is often still reconnecting right after wake.
         Task {
             try? await Task.sleep(for: .seconds(10))
@@ -78,6 +85,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         // An accessory app must be active for a click elsewhere to close the popover.
         NSApp.activate()
-        Task { await store.refreshIfOlder(than: Self.freshEnough) }
+        Task { await store.refreshStale(olderThan: Self.freshEnough) }
     }
 }

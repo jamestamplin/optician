@@ -61,10 +61,11 @@ struct UsageHistoryTests {
         #expect(history.runOut(of: "Weekly") == nil)
     }
 
-    @Test func forgetsReadingsWhenUsageDropsSharply() {
+    @Test func projectsFromReadingsAfterASharpDropAlone() {
         // A drop like this means the window reset; the old pace no longer applies.
-        let history = Readings.history([(0, 80), (10, 85), (20, 90), (25, 2), (30, 3)])
-        #expect(history.runOut(of: "Weekly") == nil)
+        // From 2, 4, 6 over 20 minutes alone: 0.2 points a minute, 94 left → 470 minutes.
+        let history = Readings.history([(0, 80), (10, 85), (20, 90), (25, 2), (35, 4), (45, 6)])
+        #expect(Readings.isClose(history.runOut(of: "Weekly"), Readings.at(45 + 470)))
     }
 
     @Test func forgetsReadingsWhenTheResetTimeMoves() {
@@ -88,12 +89,13 @@ struct UsageHistoryTests {
         #expect(Readings.isClose(history.creditsRunOut(), Readings.at(20 + 380)))
     }
 
-    @Test func forgetsCreditReadingsAfterATopUp() {
+    @Test func projectsCreditsFromReadingsAfterATopUpAlone() {
+        // From 9,000, 8,900, 8,800 over 20 minutes alone: 10 a minute → 880 minutes.
         var history = UsageHistory()
-        for (minutes, balance) in [(0.0, 4_000.0), (10, 3_900), (20, 3_800), (25, 9_000), (30, 8_990)] {
+        for (minutes, balance) in [(0.0, 4_000.0), (10, 3_900), (20, 3_800), (25, 9_000), (35, 8_900), (45, 8_800)] {
             history.record(Readings.usage(100, credits: balance), at: Readings.at(minutes))
         }
-        #expect(history.creditsRunOut() == nil)
+        #expect(Readings.isClose(history.creditsRunOut(), Readings.at(45 + 880)))
     }
 }
 
@@ -129,6 +131,17 @@ struct UsageStoreProjectionTests {
         let clock = Clock()
         let store = await store(50, 52, 54, clock: clock)
         #expect(store.states[.claude]?.headlineSeverity == .warning)
+    }
+
+    @Test func dropsProjectionsWhenARefreshFails() async {
+        let clock = Clock()
+        let results: [Result<ProviderUsage, UsageError>] = [50, 52, 54].map { .success(Readings.usage($0)) } + [.failure(.rateLimited)]
+        let store = UsageStore(sources: [ScriptedSource(.claude, results)], now: { clock.now })
+        for _ in results {
+            await store.refresh()
+            clock.now = clock.now.addingTimeInterval(10 * 60)
+        }
+        #expect(store.states[.claude]?.runOuts.isEmpty == true)
     }
 
     @Test func keepsTheHeadlineNormalWithoutAProjection() async {

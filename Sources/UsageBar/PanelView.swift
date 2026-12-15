@@ -33,8 +33,8 @@ private struct ProviderSection: View {
                 if state.isRefreshing { ProgressView().controlSize(.mini) }
             }
             if let usage = state.usage {
-                ForEach(usage.windows, id: \.label) { window in
-                    WindowRow(window: window, severity: state.severity(of: window), runOut: state.runOuts[window.label])
+                ForEach(usage.windows, id: \.id) { window in
+                    WindowRow(window: window, severity: state.severity(of: window), runOut: state.runOuts[window.id])
                 }
                 ForEach(usage.notes, id: \.self) { note in
                     Text(note).font(.caption).foregroundStyle(.secondary)
@@ -46,10 +46,16 @@ private struct ProviderSection: View {
                 Text("Loading…").font(.caption).foregroundStyle(.secondary)
             }
             if let error = state.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+                if state.isUnavailable {
+                    // Not a fault, just a tool this Mac doesn't use (yet).
+                    Text(error).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -96,10 +102,13 @@ private struct PaceWarning: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            Label("\(subject) out in \(UsageFormat.countdown(to: date, from: context.date)) at this pace",
-                  systemImage: "chart.line.uptrend.xyaxis")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.orange)
+            // A projection that has passed is stale until the next reading.
+            if date > context.date {
+                Label("\(subject) out in \(UsageFormat.countdown(to: date, from: context.date)) at this pace",
+                      systemImage: "chart.line.uptrend.xyaxis")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.orange)
+            }
         }
     }
 }
@@ -140,7 +149,7 @@ private struct Footer: View {
                 Toggle("Compact", isOn: $compact)
                     .toggleStyle(.checkbox)
                     .font(.caption)
-                    .help("Numbers only in the menu bar, in the order Claude, Codex, Antigravity")
+                    .help("Numbers only in the menu bar; hover over it to see which is which")
                 Button("Quit") { NSApp.terminate(nil) }
             }
             .buttonStyle(.borderless)
@@ -148,7 +157,7 @@ private struct Footer: View {
     }
 
     private func updatedText(now: Date) -> String {
-        guard let oldest = store.oldestUpdate else { return "Updating…" }
+        guard let oldest = store.lastUpdated else { return store.isRefreshing ? "Updating…" : "Not updated yet" }
         if now.timeIntervalSince(oldest) < 60 { return "Updated just now" }
         return "Updated \(oldest.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))"
     }

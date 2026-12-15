@@ -43,6 +43,29 @@ struct ClaudeUsageParsingTests {
         #expect(throws: UsageError.self) { try ClaudeUsage.parse(Data(#"{"limits": []}"#.utf8)) }
     }
 
+    @Test func namesAScopedLimitWithoutAModelByItsScopeKey() throws {
+        let body = Data(#"""
+        {"limits": [{"kind": "weekly_scoped", "group": "weekly", "percent": 40,
+                     "scope": {"model": null, "surface": "code"}, "scope_key": "claude_code"}]}
+        """#.utf8)
+        #expect(try ClaudeUsage.parse(body).windows.map(\.label) == ["Weekly · Claude Code"])
+    }
+
+    @Test func keepsLimitsThatWouldShareALabelApart() throws {
+        let body = Data(#"""
+        {"limits": [{"kind": "weekly_all", "group": "weekly", "percent": 56, "scope": null},
+                    {"kind": "weekly_scoped", "group": "weekly", "percent": 100, "scope": {"model": null}}]}
+        """#.utf8)
+        let windows = try ClaudeUsage.parse(body).windows
+        #expect(Set(windows.map(\.id)).count == 2)
+        #expect(windows.map(\.label) == ["Weekly", "Weekly (2)"])
+    }
+
+    @Test func readsALimitWithoutAKind() throws {
+        let body = Data(#"{"limits": [{"group": "weekly", "percent": 30}]}"#.utf8)
+        #expect(try ClaudeUsage.parse(body).headlinePercent == 30)
+    }
+
     @Test func rejectsANonJSONBody() {
         #expect(throws: UsageError.self) { try ClaudeUsage.parse(Data("<html>".utf8)) }
     }
@@ -131,6 +154,35 @@ struct ClaudeSourceTests {
         let file = try temporaryFile(Fixtures.claudeCredentials)
         let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
         let usage = try await source(http: http, keychain: .exiting(44), now: beforeExpiry, file: file).fetch()
+        #expect(usage.headlinePercent == 56)
+    }
+
+    func error(from source: ClaudeSource) async -> Error? {
+        do {
+            _ = try await source.fetch()
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    @Test func reportsAKeychainFailureOtherThanAMissingItemAsTransient() async throws {
+        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
+        let error = try #require(await error(from: source(http: http, keychain: .exiting(51), now: beforeExpiry)))
+        #expect(RefreshSchedule.isTransient(error))
+    }
+
+    @Test func reportsAKeychainTimeoutAsTransient() async throws {
+        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
+        let hung = FakeRunner { _, _ in throw UsageError.commandFailed("security timed out after 10s") }
+        let error = try #require(await error(from: source(http: http, keychain: hung, now: beforeExpiry)))
+        #expect(RefreshSchedule.isTransient(error))
+    }
+
+    @Test func prefersTheCredentialsFileOverAKeychainFailure() async throws {
+        let file = try temporaryFile(Fixtures.claudeCredentials)
+        let http = FakeHTTP(status: 200, body: Fixtures.claudeUsage)
+        let usage = try await source(http: http, keychain: .exiting(51), now: beforeExpiry, file: file).fetch()
         #expect(usage.headlinePercent == 56)
     }
 

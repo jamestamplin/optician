@@ -18,7 +18,11 @@ public final class UsageStore {
         public var consecutiveFailures = 0
         /// Whether the last error could clear by itself, so retrying soon may help.
         public var lastErrorIsTransient = false
-        /// For each window projected to run out before it resets, when, at the last hour's pace.
+        /// Whether the last error says the tool isn't installed or signed in.
+        public var needsSetup = false
+        /// When a refresh last started, successful or not.
+        public var attemptedAt: Date?
+        /// For each window projected to run out before it resets (by window id), when, at the last hour's pace.
         public var runOuts: [String: Date] = [:]
         /// When the credit balance runs out at the last hour's pace.
         public var creditsRunOut: Date?
@@ -28,7 +32,13 @@ public final class UsageStore {
         /// How alarming a window should look: by how full it is, and at least a
         /// warning when projected to run out before it resets.
         public func severity(of window: UsageWindow) -> Severity {
-            runOuts[window.label] == nil ? window.severity : max(window.severity, .warning)
+            runOuts[window.id] == nil ? window.severity : max(window.severity, .warning)
+        }
+
+        /// A tool the user hasn't set up (not installed, not signed in) and that
+        /// has never loaded: the menu bar leaves it out.
+        public var isUnavailable: Bool {
+            usage == nil && needsSetup
         }
 
         /// How alarming the menu bar number should look: the worst headline window.
@@ -67,10 +77,10 @@ public final class UsageStore {
 
     public var isRefreshing: Bool { states.values.contains(where: \.isRefreshing) }
 
-    /// When the tool refreshed least recently was last refreshed; nil until every tool has loaded once.
-    public var oldestUpdate: Date? {
-        let dates = states.values.map(\.updatedAt)
-        return dates.contains(nil) ? nil : dates.compactMap { $0 }.min()
+    /// When the least recently refreshed of the tools that have loaded was
+    /// refreshed; nil until one has.
+    public var lastUpdated: Date? {
+        states.values.compactMap(\.updatedAt).min()
     }
 
     /// Starts one loop per tool: refresh, wait as `RefreshSchedule` says, repeat.
@@ -91,17 +101,27 @@ public final class UsageStore {
 
     /// Refreshes every tool now, skipping any already mid-refresh.
     public func refresh() async {
-        await withTaskGroup(of: Void.self) { group in
-            for source in sources {
-                group.addTask { await self.refresh(source) }
-            }
-        }
+        await refresh(sources)
     }
 
-    public func refreshIfOlder(than age: TimeInterval) async {
-        guard let oldest = oldestUpdate, now().timeIntervalSince(oldest) < age else {
-            await refresh()
-            return
+    /// Refreshes each tool not tried within `age`, for opening the panel.
+    /// Skips a tool waiting on the user (not set up, login expired): retrying
+    /// can't help, and its own loop keeps checking.
+    public func refreshStale(olderThan age: TimeInterval) async {
+        let date = now()
+        await refresh(sources.filter { source in
+            let state = states[source.provider] ?? State()
+            let waitingOnUser = state.error != nil && !state.lastErrorIsTransient
+            let triedRecently = state.attemptedAt.map { date.timeIntervalSince($0) < age } ?? false
+            return !waitingOnUser && !triedRecently
+        })
+    }
+
+    private func refresh(_ due: [any UsageSource]) async {
+        await withTaskGroup(of: Void.self) { group in
+            for source in due {
+                group.addTask { await self.refresh(source) }
+            }
         }
     }
 
@@ -109,19 +129,26 @@ public final class UsageStore {
         let provider = source.provider
         guard states[provider]?.isRefreshing == false else { return }
         states[provider]?.isRefreshing = true
+        states[provider]?.attemptedAt = now()
         onChange?()
         do {
             let usage = try await source.fetch()
-            let state = projected(usage, for: provider)
+            var state = projected(usage, for: provider)
+            state.attemptedAt = states[provider]?.attemptedAt
             states[provider] = state
             for alert in alertTracker.update(provider, usage: usage, creditsRunOut: state.creditsRunOut, now: now()) {
                 onAlert?(alert)
             }
-            log.info("\(provider.displayName, privacy: .public): \(usage.headlinePercent ?? -1, privacy: .public)% used")
+            // Notice, not info: info messages aren't reliably kept for `log show`.
+            log.notice("\(provider.displayName, privacy: .public): \(usage.headlinePercent ?? -1, privacy: .public)% used")
         } catch {
             states[provider]?.error = error.localizedDescription
             states[provider]?.consecutiveFailures += 1
             states[provider]?.lastErrorIsTransient = RefreshSchedule.isTransient(error)
+            states[provider]?.needsSetup = (error as? UsageError)?.needsSetup ?? false
+            // Projections extrapolate from current readings; without one, they're guesses.
+            states[provider]?.runOuts = [:]
+            states[provider]?.creditsRunOut = nil
             log.error("\(provider.displayName, privacy: .public) refresh failed: \(error.localizedDescription, privacy: .public)")
         }
         states[provider]?.isRefreshing = false
@@ -144,8 +171,8 @@ extension UsageStore {
         // Without a reset, a week out is too far to extrapolate an hour's pace.
         let horizon = date.addingTimeInterval(7 * 86_400)
         for window in usage.windows {
-            guard let runOut = history.runOut(of: window.label), runOut < (window.resetsAt ?? horizon) else { continue }
-            state.runOuts[window.label] = runOut
+            guard let runOut = history.runOut(of: window.id), runOut < (window.resetsAt ?? horizon) else { continue }
+            state.runOuts[window.id] = runOut
         }
         state.creditsRunOut = history.creditsRunOut().flatMap { $0 < horizon ? $0 : nil }
         return state

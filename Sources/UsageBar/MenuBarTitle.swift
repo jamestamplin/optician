@@ -8,7 +8,7 @@ enum Settings {
 }
 
 /// The status item's text, such as "CL 56%  CX 100%  AG 87%", or "56 100 87"
-/// when compact, which takes about half the width. A number turns
+/// when compact, at 40% of the width. Tools not set up are left out. A number turns
 /// orange at 75%, or sooner when projected to run out before it resets; red at
 /// 90%; and grey when it is stale: its last refresh failed, or it hasn't
 /// refreshed in 15 minutes.
@@ -19,7 +19,7 @@ enum MenuBarTitle {
     @MainActor
     static func make(from store: UsageStore, now: Date, compact: Bool) -> NSAttributedString {
         let title = NSMutableAttributedString()
-        for (index, provider) in store.providers.enumerated() {
+        for (index, provider) in shownProviders(store).enumerated() {
             if index > 0 { title.append(NSAttributedString(string: compact ? " " : "  ")) }
             if !compact {
                 title.append(NSAttributedString(string: provider.tag + " ", attributes: [
@@ -37,10 +37,18 @@ enum MenuBarTitle {
         return title
     }
 
+    /// The tools to show: all but those not set up, unless that's every one
+    /// (then all, as dashes, so the item never vanishes).
+    @MainActor
+    private static func shownProviders(_ store: UsageStore) -> [Provider] {
+        let available = store.providers.filter { store.states[$0]?.isUnavailable != true }
+        return available.isEmpty ? store.providers : available
+    }
+
     /// Names every number, which the compact title leaves to its order.
     @MainActor
     static func tooltip(from store: UsageStore) -> String {
-        store.providers.map { provider in
+        shownProviders(store).map { provider in
             let percent = store.states[provider]?.usage?.headlinePercent
             return "\(provider.displayName) \(percent.map(UsageFormat.percent) ?? "–")"
         }.joined(separator: " · ")

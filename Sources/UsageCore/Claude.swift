@@ -20,10 +20,12 @@ public enum ClaudeUsage {
     /// The `limits` array names every limit, including caps on a single model.
     private static func window(from limit: Response.Limit) -> UsageWindow? {
         guard let percent = limit.percent_precise ?? limit.percent else { return nil }
-        let model = limit.scope?.model?.display_name
-        let period = periodLabel(limit.group ?? limit.kind)
+        // A scope names a model when it has one; otherwise its key ("claude_code").
+        let scope = limit.scope?.model?.display_name ?? limit.scope_key?.unsnaked.capitalized
+        let period = periodLabel(limit.group ?? limit.kind ?? "limit")
         return UsageWindow(
-            label: model.map { "\(period) · \($0)" } ?? period,
+            id: [limit.kind ?? limit.group ?? "limit", limit.scope_key ?? scope].compactMap { $0 }.joined(separator: ":"),
+            label: scope.map { "\(period) · \($0)" } ?? period,
             usedPercent: percent,
             resetsAt: limit.resets_at.flatMap(ISODate.parse),
             blocksWholeTool: limit.scope == nil
@@ -32,15 +34,15 @@ public enum ClaudeUsage {
 
     /// Responses without a `limits` array carry fixed, named windows instead.
     private static func legacyWindows(_ response: Response) -> [UsageWindow] {
-        let named: [(Response.Window?, String, Bool)] = [
-            (response.five_hour, "5-hour", true),
-            (response.seven_day, "Weekly", true),
-            (response.seven_day_opus, "Weekly · Opus", false),
-            (response.seven_day_sonnet, "Weekly · Sonnet", false),
+        let named: [(Response.Window?, String, String, Bool)] = [
+            (response.five_hour, "five_hour", "5-hour", true),
+            (response.seven_day, "seven_day", "Weekly", true),
+            (response.seven_day_opus, "seven_day_opus", "Weekly · Opus", false),
+            (response.seven_day_sonnet, "seven_day_sonnet", "Weekly · Sonnet", false),
         ]
-        return named.compactMap { window, label, blocks in
+        return named.compactMap { window, id, label, blocks in
             guard let window, let percent = window.utilization else { return nil }
-            return UsageWindow(label: label, usedPercent: percent,
+            return UsageWindow(id: id, label: label, usedPercent: percent,
                                resetsAt: window.resets_at.flatMap(ISODate.parse), blocksWholeTool: blocks)
         }
     }
@@ -74,12 +76,13 @@ public enum ClaudeUsage {
                 let model: Model?
             }
 
-            let kind: String
+            let kind: String?
             let group: String?
             let percent: Double?
             let percent_precise: Double?
             let resets_at: String?
             let scope: Scope?
+            let scope_key: String?
         }
 
         struct ExtraUsage: Decodable {
@@ -158,6 +161,8 @@ public struct ClaudeSource: UsageSource {
     /// itself: spending the refresh token here would log Claude Code out.
     static let refreshHint = "Login token expired. Run any `claude` command to renew it."
     static let keychainService = "Claude Code-credentials"
+    /// How `security` exits when the item doesn't exist (errSecItemNotFound).
+    static let keychainItemNotFound: Int32 = 44
 
     private let runner: CommandRunner
     private let http: HTTPTransport
@@ -197,17 +202,30 @@ public struct ClaudeSource: UsageSource {
     }
 
     /// Reads the Keychain through `/usr/bin/security`, which Claude Code itself
-    /// uses to write the item, so macOS shows no access prompt.
+    /// uses to write the item, so macOS shows no access prompt. Falls back to
+    /// the credentials file Claude Code uses off macOS.
     private func loadCredentials() async throws -> ClaudeCredentials {
         let security = URL(fileURLWithPath: "/usr/bin/security")
-        let keychain = try? await runner.run(
-            security, arguments: ["find-generic-password", "-s", Self.keychainService, "-w"], timeout: 10)
-        if let keychain, keychain.status == 0, let credentials = try? ClaudeCredentials.parse(keychain.stdout) {
+        // Only a missing item means "not signed in". A locked or unreadable
+        // Keychain, or a hung `security`, is a failure worth retrying soon.
+        var keychainError: UsageError?
+        do {
+            let result = try await runner.run(
+                security, arguments: ["find-generic-password", "-s", Self.keychainService, "-w"], timeout: 10)
+            switch result.status {
+            case 0:
+                if let credentials = try? ClaudeCredentials.parse(result.stdout) { return credentials }
+            case Self.keychainItemNotFound:
+                break
+            default:
+                keychainError = .commandFailed("couldn't read Claude Code's login from the Keychain (security exit \(result.status))")
+            }
+        } catch {
+            keychainError = .commandFailed("couldn't read Claude Code's login from the Keychain: \(error.localizedDescription)")
+        }
+        if let file = try? Data(contentsOf: credentialsFile), let credentials = try? ClaudeCredentials.parse(file) {
             return credentials
         }
-        guard let file = try? Data(contentsOf: credentialsFile) else {
-            throw UsageError.notLoggedIn(Self.loginHint)
-        }
-        return try ClaudeCredentials.parse(file)
+        throw keychainError ?? UsageError.notLoggedIn(Self.loginHint)
     }
 }

@@ -9,7 +9,14 @@ public protocol HTTPTransport: Sendable {
 
 public struct URLSessionTransport: HTTPTransport {
     /// Ephemeral: keeps no cookies or cache between polls.
-    private static let session = URLSession(configuration: .ephemeral)
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 20
+        // Caps the whole request, not just silences, so a trickling response
+        // can't hold a refresh open (the default is 7 days).
+        configuration.timeoutIntervalForResource = 30
+        return URLSession(configuration: configuration)
+    }()
 
     public init() {}
 
@@ -24,7 +31,7 @@ public struct URLSessionTransport: HTTPTransport {
 
 extension URLRequest {
     static func usageRequest(_ url: URL, token: String) -> URLRequest {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("UsageBar/1.0", forHTTPHeaderField: "User-Agent")
@@ -69,13 +76,21 @@ public struct ProcessRunner: CommandRunner {
     }
 }
 
-/// One child process, run to completion on a background thread. A class so the
-/// timeout and stderr reader can reach it from their own threads.
+/// One child process, run to completion on a background thread. The timeout
+/// is a hard limit: a child that ignores SIGTERM gets SIGKILL, and a
+/// background process it leaves holding the pipes can't keep the read open.
 private final class ProcessJob: @unchecked Sendable {
+    /// After the timeout, how long SIGTERM gets before SIGKILL.
+    static let killGrace: TimeInterval = 2
+    /// After the child exits, how long to wait for its pipes to close. A
+    /// process it started in the background can hold them open indefinitely.
+    static let drainGrace: TimeInterval = 1
+
     private let process = Process()
     private let timeout: TimeInterval
+    private let lock = NSLock()
+    private var stdoutData = Data()
     private var stderrData = Data()
-    private var timedOut = false
 
     init(executable: URL, arguments: [String], timeout: TimeInterval) {
         process.executableURL = executable
@@ -90,30 +105,46 @@ private final class ProcessJob: @unchecked Sendable {
         let stdout = Pipe(), stderr = Pipe()
         process.standardOutput = stdout
         process.standardError = stderr
+        let stdoutClosed = collect(stdout) { [self] chunk in lock.withLock { stdoutData.append(chunk) } }
+        let stderrClosed = collect(stderr) { [self] chunk in lock.withLock { stderrData.append(chunk) } }
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         try process.run()
 
-        let killer = DispatchWorkItem { [self] in
-            guard process.isRunning else { return }
+        var timedOut = false
+        if exited.wait(timeout: .now() + timeout) == .timedOut {
             timedOut = true
             process.terminate()
+            if exited.wait(timeout: .now() + Self.killGrace) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                exited.wait()
+            }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
-
-        // Drain stderr on its own thread: a child that fills one pipe while we
-        // wait on the other would never exit.
-        let stderrDone = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async { [self] in
-            stderrData = stderr.fileHandleForReading.readDataToEndOfFile()
-            stderrDone.signal()
-        }
-        let stdoutData = stdout.fileHandleForReading.readDataToEndOfFile()
-        stderrDone.wait()
-        process.waitUntilExit()
-        killer.cancel()
+        _ = stdoutClosed.wait(timeout: .now() + Self.drainGrace)
+        _ = stderrClosed.wait(timeout: .now() + Self.drainGrace)
+        stdout.fileHandleForReading.readabilityHandler = nil
+        stderr.fileHandleForReading.readabilityHandler = nil
 
         if timedOut {
             throw UsageError.commandFailed("\(process.executableURL?.lastPathComponent ?? "command") timed out after \(Int(timeout))s")
         }
-        return CommandResult(status: process.terminationStatus, stdout: stdoutData, stderr: stderrData)
+        return lock.withLock {
+            CommandResult(status: process.terminationStatus, stdout: stdoutData, stderr: stderrData)
+        }
+    }
+
+    /// Hands each chunk read from `pipe` to `append`; the semaphore signals at end of file.
+    private func collect(_ pipe: Pipe, append: @escaping @Sendable (Data) -> Void) -> DispatchSemaphore {
+        let closed = DispatchSemaphore(value: 0)
+        pipe.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                closed.signal()
+            } else {
+                append(chunk)
+            }
+        }
+        return closed
     }
 }

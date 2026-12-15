@@ -5,13 +5,16 @@ import Testing
 struct CountdownTests {
     let now = Date(timeIntervalSince1970: 1_797_359_221)
 
-    @Test(arguments: [
+    static let cases: [(seconds: Int, expected: String)] = [
         (49 * 60, "49m"),
         (30, "1m"),
         (92 * 60, "1h 32m"),
         (5 * 86_400 + 23 * 3_600 + 59 * 60, "5d 23h"),
         (-60, "now"),
-    ])
+        (Int.max / 2, "9999d 0h"),  // a nonsense reset date must not crash
+    ]
+
+    @Test(arguments: cases)
     func formatsTimeUntilReset(seconds: Int, expected: String) {
         let reset = now.addingTimeInterval(TimeInterval(seconds))
         #expect(UsageFormat.countdown(to: reset, from: now) == expected)
@@ -21,6 +24,23 @@ struct CountdownTests {
 struct PercentTests {
     @Test func roundsToAWholePercent() {
         #expect(UsageFormat.percent(86.59) == "87%")
+    }
+
+    @Test func showsADashForANumberThatIsNotFinite() {
+        #expect(UsageFormat.percent(.infinity) == "–")
+    }
+
+    @Test func survivesAnAbsurdlyLargeNumber() {
+        #expect(UsageFormat.percent(1e300) == "9999%")
+    }
+}
+
+struct DistinctWindowTests {
+    @Test func numbersRepeatedLabelsAndIDs() {
+        let window = UsageWindow(label: "Weekly", usedPercent: 1, resetsAt: nil, blocksWholeTool: true)
+        let usage = ProviderUsage(windows: [window, window, window])
+        #expect(usage.windows.map(\.label) == ["Weekly", "Weekly (2)", "Weekly (3)"])
+        #expect(Set(usage.windows.map(\.id)).count == 3)
     }
 }
 
@@ -46,8 +66,9 @@ struct ReportTests {
 
 struct SeverityTests {
     @Test(arguments: [
-        (0.0, Severity.normal), (74.9, .normal), (75.0, .warning), (89.9, .warning), (90.0, .critical), (100.0, .critical),
+        (0.0, Severity.normal), (74.4, .normal), (74.5, .warning), (89.4, .warning), (89.5, .critical), (100.0, .critical),
     ])
+    // Judged on the whole percent shown, so "90%" is never orange.
     func followsClaudesMeterThresholds(percent: Double, expected: Severity) {
         #expect(Severity(percent: percent) == expected)
     }

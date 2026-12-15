@@ -11,21 +11,21 @@ public enum CodexUsage {
         } catch {
             throw UsageError.unexpectedResponse("Codex usage was not the expected JSON")
         }
-        let windows = [response.rate_limit?.primary_window, response.rate_limit?.secondary_window]
-            .compactMap { $0 }
-            .map { window in
-                UsageWindow(
-                    label: periodLabel(seconds: window.limit_window_seconds),
-                    usedPercent: window.used_percent,
-                    resetsAt: window.reset_at.map { Date(timeIntervalSince1970: $0) }
-                        ?? window.reset_after_seconds.map { now.addingTimeInterval($0) },
-                    blocksWholeTool: true
-                )
-            }
+        let named = [("primary", response.rate_limit?.primary_window), ("secondary", response.rate_limit?.secondary_window)]
+        let windows = named.compactMap { id, window -> UsageWindow? in
+            guard let window, let used = window.used_percent else { return nil }
+            return UsageWindow(
+                id: id,
+                label: periodLabel(seconds: window.limit_window_seconds),
+                usedPercent: used,
+                resetsAt: window.reset_at.map { Date(timeIntervalSince1970: $0) }
+                    ?? window.reset_after_seconds.map { now.addingTimeInterval($0) },
+                blocksWholeTool: true
+            )
+        }
         guard !windows.isEmpty else { throw UsageError.unexpectedResponse("no limits in the Codex response") }
         let credits = response.credits
-        let balance = credits?.has_credits == true && credits?.unlimited != true
-            ? credits?.balance.flatMap(Double.init) : nil
+        let balance = credits?.has_credits == true && credits?.unlimited != true ? credits?.balance?.value : nil
         return ProviderUsage(plan: response.plan_type.map(planName), windows: windows, notes: notes(response),
                              creditBalance: balance)
     }
@@ -56,16 +56,17 @@ public enum CodexUsage {
         }
         if credits?.unlimited == true {
             notes.append("Credits: unlimited")
-        } else if credits?.has_credits == true, let balance = credits?.balance.flatMap(Double.init) {
+        } else if credits?.has_credits == true, let balance = credits?.balance?.value {
             let amount = balance.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "en_US")))
             notes.append("Credits left: \(amount)")
         }
         return notes
     }
 
+    /// The fields UsageBar reads, all optional so one odd field can't sink the rest.
     private struct Response: Decodable {
         struct Window: Decodable {
-            let used_percent: Double
+            let used_percent: Double?
             let limit_window_seconds: Int?
             let reset_after_seconds: Double?
             let reset_at: Double?
@@ -80,12 +81,26 @@ public enum CodexUsage {
         struct Credits: Decodable {
             let has_credits: Bool?
             let unlimited: Bool?
-            let balance: String?
+            let balance: LenientNumber?
         }
 
         let plan_type: String?
         let rate_limit: RateLimit?
         let credits: Credits?
+    }
+}
+
+/// A number sent either as a JSON number or as a string ("4258.53"); nil if neither.
+struct LenientNumber: Decodable {
+    let value: Double?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let number = try? container.decode(Double.self) {
+            value = number
+        } else {
+            value = (try? container.decode(String.self)).flatMap(Double.init)
+        }
     }
 }
 

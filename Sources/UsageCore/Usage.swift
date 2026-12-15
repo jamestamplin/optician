@@ -24,6 +24,9 @@ public enum Provider: String, CaseIterable, Sendable {
 
 /// One rate-limit window, normalised to percent used.
 public struct UsageWindow: Equatable, Sendable {
+    /// Identifies the window from one reading to the next, for history and
+    /// alerts. Unique within a `ProviderUsage`, which is not true of labels.
+    public var id: String
     public var label: String
     public var usedPercent: Double
     public var resetsAt: Date?
@@ -31,7 +34,8 @@ public struct UsageWindow: Equatable, Sendable {
     /// weekly limit on one model: hitting it leaves the other models usable.
     public var blocksWholeTool: Bool
 
-    public init(label: String, usedPercent: Double, resetsAt: Date?, blocksWholeTool: Bool) {
+    public init(id: String? = nil, label: String, usedPercent: Double, resetsAt: Date?, blocksWholeTool: Bool) {
+        self.id = id ?? label
         self.label = label
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
@@ -46,8 +50,9 @@ public struct UsageWindow: Equatable, Sendable {
 public enum Severity: Comparable, Sendable {
     case normal, warning, critical
 
+    /// Judged on the whole percent shown, so "90%" is never orange.
     public init(percent: Double) {
-        switch percent {
+        switch percent.rounded() {
         case 90...: self = .critical
         case 75...: self = .warning
         default: self = .normal
@@ -65,9 +70,25 @@ public struct ProviderUsage: Equatable, Sendable {
 
     public init(plan: String? = nil, windows: [UsageWindow], notes: [String] = [], creditBalance: Double? = nil) {
         self.plan = plan
-        self.windows = windows
+        self.windows = Self.distinct(windows)
         self.notes = notes
         self.creditBalance = creditBalance
+    }
+
+    /// Numbers repeated ids and labels ("Limit", "Limit (2)"). A response that
+    /// names two windows alike would otherwise make them share history,
+    /// alerts and a row in the panel.
+    static func distinct(_ windows: [UsageWindow]) -> [UsageWindow] {
+        var ids: [String: Int] = [:]
+        var labels: [String: Int] = [:]
+        return windows.map { window in
+            var window = window
+            ids[window.id, default: 0] += 1
+            if let count = ids[window.id], count > 1 { window.id += "#\(count)" }
+            labels[window.label, default: 0] += 1
+            if let count = labels[window.label], count > 1 { window.label += " (\(count))" }
+            return window
+        }
     }
 
     /// The windows the menu bar number speaks for: those that block the whole
@@ -99,6 +120,14 @@ public enum UsageError: Error, Equatable, LocalizedError {
         case .http(let status): "Usage API returned HTTP \(status)."
         case .unexpectedResponse(let detail): "Unexpected response: \(detail)"
         case .commandFailed(let detail): "Command failed: \(detail)"
+        }
+    }
+
+    /// The tool isn't installed or signed in, so there is nothing to show until the user sets it up.
+    public var needsSetup: Bool {
+        switch self {
+        case .notInstalled, .notLoggedIn: true
+        default: false
         }
     }
 }

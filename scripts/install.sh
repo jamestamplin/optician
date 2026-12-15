@@ -21,15 +21,16 @@ cp Support/Info.plist "$APP/Contents/Info.plist"
 # An ad-hoc signature is enough for macOS to run the app and grant it notifications.
 codesign --force --sign - "$APP"
 
-# Stop the running copy, whether launchd's or one opened by hand, and wait
-# for it to exit: a new copy that finds an old one still running would quit.
+# Stop the running copy, whether launchd's or one opened by hand, and wait for
+# it to exit, so the files can be replaced and the new agent starts cleanly.
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 pkill -x UsageBar 2>/dev/null || true
 for _ in $(seq 50); do pgrep -x UsageBar >/dev/null || break; sleep 0.1; done
 
 mkdir -p "$HOME/Applications"
 rm -rf "$DEST"
-cp -R "$APP" "$DEST"
+# Moved, not copied: a second bundle with the same identifier confuses Launch Services.
+mv "$APP" "$DEST"
 # Tell Launch Services about the new copy, so notifications and Login Items name it.
 "$LSREGISTER" -f "$DEST"
 

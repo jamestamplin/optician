@@ -23,16 +23,16 @@ public struct UsageHistory: Sendable {
 
     public mutating func record(_ usage: ProviderUsage, at date: Date) {
         for window in usage.windows {
-            var readings = windows[window.label] ?? []
+            var readings = windows[window.id] ?? []
             if let last = readings.last, window.usedPercent < last.value - Self.resetDrop {
                 readings = []
             }
-            if let previousReset = resetTimes[window.label], !Self.sameTime(previousReset, window.resetsAt) {
+            if let previousReset = resetTimes[window.id], !Self.sameTime(previousReset, window.resetsAt) {
                 readings = []
             }
             readings.append(Reading(date: date, value: window.usedPercent))
-            windows[window.label] = Self.recent(readings, at: date)
-            resetTimes[window.label] = window.resetsAt
+            windows[window.id] = Self.recent(readings, at: date)
+            resetTimes[window.id] = window.resetsAt
         }
 
         guard let balance = usage.creditBalance else {
@@ -46,9 +46,9 @@ public struct UsageHistory: Sendable {
         credits = Self.recent(credits, at: date)
     }
 
-    /// When the window reaches 100% at the last hour's pace; nil unless it is filling up.
-    public func runOut(of windowLabel: String) -> Date? {
-        Self.projection(windows[windowLabel] ?? [], reaching: 100)
+    /// When the window with this id reaches 100% at the last hour's pace; nil unless it is filling up.
+    public func runOut(of windowID: String) -> Date? {
+        Self.projection(windows[windowID] ?? [], reaching: 100)
     }
 
     /// When the credit balance reaches zero at the last hour's pace; nil unless it is falling.

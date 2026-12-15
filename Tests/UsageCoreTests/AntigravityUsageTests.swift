@@ -30,6 +30,14 @@ struct AntigravityUsageParsingTests {
         #expect(throws: UsageError.self) { try AntigravityUsage.parse(body) }
     }
 
+    @Test func skipsABucketWithoutARemainingFraction() throws {
+        let body = Data(#"""
+        {"status": "SUCCESS", "command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [
+          {"id": "a", "window": "weekly"}, {"id": "b", "window": "5h", "remaining_fraction": 0.5}]}]}}}
+        """#.utf8)
+        #expect(try AntigravityUsage.parse(body).windows.map(\.label) == ["Gemini · 5-hour"])
+    }
+
     @Test func surfacesTheCLIMessageWhenTheCommandFails() {
         #expect(throws: UsageError.unexpectedResponse("Not signed in. Run agy login.")) {
             try AntigravityUsage.parse(Fixtures.antigravityFailure)

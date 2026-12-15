@@ -33,6 +33,23 @@ struct ScriptedSource: UsageSource {
     }
 }
 
+/// Counts fetches and always answers the same.
+struct CountingSource: UsageSource {
+    actor Counter {
+        private(set) var count = 0
+        func increment() { count += 1 }
+    }
+
+    let provider: Provider
+    let result: Result<ProviderUsage, UsageError>
+    let counter = Counter()
+
+    func fetch() async throws -> ProviderUsage {
+        await counter.increment()
+        return try result.get()
+    }
+}
+
 let sampleUsage = ProviderUsage(windows: [
     UsageWindow(label: "Weekly", usedPercent: 40, resetsAt: nil, blocksWholeTool: true),
 ])
@@ -80,6 +97,73 @@ struct UsageStoreTests {
         let store = UsageStore(sources: [ScriptedSource(.claude, .failure(.tokenExpired("renew")))])
         await store.refresh()
         #expect(store.states[.claude]?.lastErrorIsTransient == false)
+    }
+}
+
+@MainActor
+struct RefreshOnOpenTests {
+    final class Clock {
+        var now = Readings.start
+    }
+
+    @Test func leavesAToolTriedWithinTheAgeAlone() async {
+        let clock = Clock()
+        let source = CountingSource(provider: .claude, result: .success(sampleUsage))
+        let store = UsageStore(sources: [source], now: { clock.now })
+        await store.refresh()
+        clock.now.addTimeInterval(30)
+        await store.refreshStale(olderThan: 60)
+        #expect(await source.counter.count == 1)
+    }
+
+    @Test func refreshesAToolTriedLongerAgo() async {
+        let clock = Clock()
+        let source = CountingSource(provider: .claude, result: .success(sampleUsage))
+        let store = UsageStore(sources: [source], now: { clock.now })
+        await store.refresh()
+        clock.now.addTimeInterval(61)
+        await store.refreshStale(olderThan: 60)
+        #expect(await source.counter.count == 2)
+    }
+
+    @Test func leavesAToolAwaitingSetupAlone() async {
+        // Retrying can't help until the user installs or signs in, and its own loop keeps checking.
+        let clock = Clock()
+        let missing = CountingSource(provider: .antigravity, result: .failure(.notInstalled("agy not found")))
+        let store = UsageStore(sources: [missing], now: { clock.now })
+        await store.refresh()
+        clock.now.addTimeInterval(600)
+        await store.refreshStale(olderThan: 60)
+        #expect(await missing.counter.count == 1)
+    }
+
+    @Test func doesNotLetOneMissingToolMakeTheOthersRefetch() async {
+        let clock = Clock()
+        let claude = CountingSource(provider: .claude, result: .success(sampleUsage))
+        let missing = CountingSource(provider: .antigravity, result: .failure(.notInstalled("agy not found")))
+        let store = UsageStore(sources: [claude, missing], now: { clock.now })
+        await store.refresh()
+        for _ in 0..<5 {
+            clock.now.addTimeInterval(10)
+            await store.refreshStale(olderThan: 60)
+        }
+        #expect(await claude.counter.count == 1)
+    }
+
+    @Test func marksAToolAwaitingSetupUnavailable() async {
+        let store = UsageStore(sources: [CountingSource(provider: .codex, result: .failure(.notLoggedIn("sign in")))])
+        await store.refresh()
+        #expect(store.states[.codex]?.isUnavailable == true)
+    }
+
+    @Test func reportsWhenTheLoadedToolsWereLastUpdated() async {
+        let clock = Clock()
+        let store = UsageStore(sources: [
+            CountingSource(provider: .claude, result: .success(sampleUsage)),
+            CountingSource(provider: .antigravity, result: .failure(.notInstalled("agy not found"))),
+        ], now: { clock.now })
+        await store.refresh()
+        #expect(store.lastUpdated == Readings.start)
     }
 }
 

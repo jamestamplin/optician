@@ -37,7 +37,28 @@ struct CodexUsageParsingTests {
 
     @Test func notesTheLimitAndTheCreditBalance() throws {
         let usage = try CodexUsage.parse(Fixtures.codexUsage, now: now)
-        #expect(usage.notes == ["Limit reached: running on credits", "Credits left: 4,258.53"])
+        #expect(usage.notes == ["Limit reached: running on credits", "Credits left: 1,234.50"])
+    }
+
+    @Test func readsACreditBalanceSentAsANumber() throws {
+        let body = Data(#"""
+        {"rate_limit": {"limit_reached": true, "primary_window": {"used_percent": 100, "limit_window_seconds": 604800}},
+         "credits": {"has_credits": true, "balance": 812.5}}
+        """#.utf8)
+        #expect(try CodexUsage.parse(body, now: now).creditBalance == 812.5)
+    }
+
+    @Test func numbersWindowsOfUnknownLengthSoTheirLabelsDiffer() throws {
+        let body = Data(#"{"rate_limit": {"primary_window": {"used_percent": 10}, "secondary_window": {"used_percent": 20}}}"#.utf8)
+        #expect(try CodexUsage.parse(body, now: now).windows.map(\.label) == ["Limit", "Limit (2)"])
+    }
+
+    @Test func skipsAWindowWithoutUsedPercent() throws {
+        let body = Data(#"""
+        {"rate_limit": {"primary_window": {"limit_window_seconds": 18000},
+                        "secondary_window": {"used_percent": 20, "limit_window_seconds": 604800}}}
+        """#.utf8)
+        #expect(try CodexUsage.parse(body, now: now).windows.map(\.label) == ["Weekly"])
     }
 
     @Test func reportsAResponseWithNoWindowsAsAnError() {
