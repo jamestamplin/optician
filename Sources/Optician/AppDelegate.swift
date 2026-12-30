@@ -14,7 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store: UsageStore
     private let agents: AgentStore
     private let cpu: CPUStore
-    private let remote = RemoteCPUStore(host: Settings.remoteCPUHost)
+    private let remote: RemoteCPUStore?
+    private let remoteAgents: AgentStore?
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private let notifier = Notifier()
@@ -28,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents = agentsStore
         cpu = CPUStore(agents: { agentsStore.agents })
         cpu.tracked = Set(selection.tracked)
+        remote = RemoteCPUStore(host: Settings.remoteCPUHost)
+        remoteAgents = Settings.remoteAgents(for: remote?.mac)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -36,7 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel(_:))
 
-        let panel = NSHostingController(rootView: PanelView(store: store, agents: agents, cpu: cpu, remote: remote))
+        let panel = NSHostingController(rootView: PanelView(store: store, agents: agents, cpu: cpu,
+                                                           remote: remote, remoteAgents: remoteAgents))
         panel.sizingOptions = .preferredContentSize
         popover.contentViewController = panel
         popover.behavior = .transient
@@ -45,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.onChange = { [weak self] in self?.updateTitle() }
         cpu.onChange = { [weak self] in self?.updateTitle() }
         remote?.onChange = { [weak self] in self?.updateTitle() }
+        remoteAgents?.onChange = { [weak self] in self?.updateTitle() }
         store.onAlert = { [weak self] in self?.notifier.post($0) }
         notifier.start()
         updateTitle()
@@ -52,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.startPolling()
         cpu.startPolling()
         remote?.startPolling()
+        remoteAgents?.startPolling()
 
         // Usage goes stale with age alone when a refresh hangs, and nothing
         // else redraws the title then.
@@ -82,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             agents.setSelection(selection)
             store.setSelection(selection)
         }
+        if let remote { remoteAgents?.setSelection(Settings.agentSelection(for: remote.mac)) }
         updateTitle()
     }
 
@@ -96,7 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = colors ? MenuBarTitle.image(for: nextTitle) : nil
             button.imagePosition = colors ? .imageOnly : .noImage
         }
-        let nextTip = MenuBarTitle.tooltip(from: store, agents: agents, cpu: cpu, remote: remote)
+        let nextTip = MenuBarTitle.tooltip(from: store, agents: agents, cpu: cpu,
+                                           remote: remote, remoteAgents: remoteAgents)
         if button.toolTip != nextTip {
             button.toolTip = nextTip
             button.setAccessibilityLabel(nextTip)
@@ -110,6 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             try? await Task.sleep(for: .seconds(10))
             Task { await remote?.refresh() }
+            Task { await agents.refreshIfOlder(than: 15) }
+            Task { await remoteAgents?.refreshIfOlder(than: 15) }
             await store.refresh()
         }
     }
@@ -126,5 +136,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         Task { await store.refreshStale(olderThan: Self.freshEnough) }
         Task { await agents.refreshIfOlder(than: 15) }
+        Task { await remoteAgents?.refreshIfOlder(than: 15) }
     }
 }

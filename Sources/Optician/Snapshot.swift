@@ -18,6 +18,7 @@ enum Snapshot {
         let agents: AgentStore
         let selection = Settings.selection
         let remote = demo ? nil : RemoteCPUStore(host: Settings.remoteCPUHost)
+        let remoteAgents = Settings.remoteAgents(for: remote?.mac)
         if demo {
             (store, clock) = await loadedStore(sources: Demo.sources, readings: 4, selection: selection)
             agents = AgentStore(sources: Demo.agentSources, selection: selection)
@@ -31,6 +32,7 @@ enum Snapshot {
             (store, clock) = await loadedStore(sources: sources, readings: 1, selection: selection)
             await agents.refresh()
             await remote?.refresh()
+            await remoteAgents?.refresh()
             try? await Task.sleep(for: .seconds(1))
             await cpu.sampleOnce()
         }
@@ -48,7 +50,7 @@ enum Snapshot {
             let content = VStack(alignment: .trailing, spacing: 6) {
                 TitlePreview(title: title(compact: false))
                 TitlePreview(title: title(compact: true))
-                PanelView(store: store, agents: agents, cpu: cpu, remote: remote)
+                PanelView(store: store, agents: agents, cpu: cpu, remote: remote, remoteAgents: remoteAgents)
                     .background(.background, in: RoundedRectangle(cornerRadius: 10))
             }
             .padding(10)

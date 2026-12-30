@@ -83,8 +83,14 @@ own login wherever it keeps it, file or Keychain.
 
 Running agents come from `claude agents --json` and the records Claude Code
 keeps for each sub-agent, from `thread/list` on `codex app-server`, and from
-the process table for `agy`. Codex can't say which threads its app is running,
-so a thread updated in the last three minutes counts as running.
+the process table for `agy`. Optician asks Codex for the 50 most recently
+updated threads, including background jobs (`exec`) and sub-agents. Older
+versions that reject the filter fall back to the interactive list.
+
+Codex usually can't see live status for a thread running in another app.
+In that case Optician counts updates in the last three minutes. A quiet
+task can disappear and a finished one can linger. Sub-agents appear under
+their parent, or on their own when the parent has gone quiet.
 
 Local CPU load and per-agent CPU attribution are read directly from macOS Mach
 (`HOST_CPU_LOAD_INFO`, `getloadavg`) and `libproc` (`proc_pid_rusage`) with no
@@ -107,7 +113,7 @@ A cap on one model, such as Claude's weekly Fable limit, shows in the panel but
 not in the menu bar, since the other models stay usable. Antigravity limits
 each model group on its own, so its number is the fullest group window.
 
-### CPU on a second Mac (optional)
+### CPU and agents on a second Mac (optional)
 
 If you run agents on another Mac, you can see its CPU load alongside this
 Mac's, for example `CX 42%  CPU 18%  SSH 63%`. In Compact mode the remote
@@ -125,11 +131,24 @@ open ~/Applications/Optician.app
 Optician makes no SSH connections by default. With a host set, it uses
 the system SSH client with strict host key checking to run macOS `top`
 about every 30 seconds. It reads the one-second CPU sample and discards
-the initial average. Agent names, process details and plan limits stay
-local. A failed check or a reading over a minute old shows a dash.
+the initial average. A failed check or a reading over a minute old shows a dash.
 Retries back off independently of the other readings.
 
-To switch it off, quit Optician, run
+Setting a host only enables CPU. To see its agents too, open the gear
+menu and turn on **Show Agents on build-mac**. The panel groups agents
+by Mac and `--print` does the same. Turn it off in the same menu. The
+choice applies to that host or alias only.
+
+Every minute Optician asks the other Mac for Codex threads and Claude
+Code sessions, skipping tools set to **Off**. The other Mac needs `jq`
+and the corresponding CLIs available over SSH. It doesn't need Optician.
+Session names can be sensitive. The remote commands filter the output to
+names, IDs, activity and parent links before sending it back. Prompt
+previews, transcripts, paths and process IDs stay on the other Mac.
+Per-agent CPU, Claude sub-agent records, Antigravity, plan limits and
+notifications still come from this Mac alone.
+
+To stop all SSH checks, quit Optician, run
 `defaults delete local.optician remoteCPUHost` and reopen it.
 
 ## Refreshing and projections

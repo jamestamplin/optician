@@ -7,27 +7,47 @@ struct PanelView: View {
     let agents: AgentStore
     let cpu: CPUStore
     var remote: RemoteCPUStore? = nil
+    var remoteAgents: AgentStore? = nil
+    // Keep expansion when showing more rows switches to the scrolling layout.
+    @State private var expanded: Set<Provider> = []
+    @State private var remoteExpanded: Set<Provider> = []
 
     var body: some View {
+        // Keep the controls reachable even with two busy Macs on a small screen.
+        VStack(spacing: 12) {
+            ViewThatFits(in: .vertical) {
+                readings.fixedSize(horizontal: false, vertical: true)
+                ScrollView { readings }
+            }
+            .frame(maxHeight: max(240, (NSScreen.main?.visibleFrame.height ?? 800) - 120))
+            Divider()
+            Footer(store: store, agents: agents, remote: remote, remoteAgents: remoteAgents)
+        }
+        .padding(14)
+        .frame(width: 330)
+    }
+
+    private var readings: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(store.providers, id: \.self) { provider in
                 ProviderSection(provider: provider, state: store.states[provider] ?? .init())
                 Divider()
             }
             CPUSection(store: cpu)
-            Divider()
             if let remote {
-                RemoteCPUSection(store: remote)
                 Divider()
+                RemoteCPUSection(store: remote)
             }
             if !agents.providers.isEmpty {
-                AgentsSection(store: agents, cpu: cpu)
                 Divider()
+                let showRemote = remoteAgents?.providers.isEmpty == false
+                AgentsSection(store: agents, host: showRemote ? "This Mac" : nil, reading: cpu.reading, expanded: $expanded)
+                if showRemote, let remote, let remoteAgents {
+                    Divider()
+                    AgentsSection(store: remoteAgents, host: remote.host, reading: nil, expanded: $remoteExpanded)
+                }
             }
-            Footer(store: store, remote: remote)
         }
-        .padding(14)
-        .frame(width: 330)
     }
 }
 
@@ -274,32 +294,47 @@ private struct StackedMeter: View {
 /// How many agents are running, on what, and how much of the Mac's CPU each uses.
 private struct AgentsSection: View {
     let store: AgentStore
-    let cpu: CPUStore
+    let host: String?
+    /// Process IDs and CPU readings only describe agents on this Mac.
+    let reading: CPUReading?
+    @Binding var expanded: Set<Provider>
 
     private var totalCount: Int {
-        cpu.reading?.totalAgents(providers: store.providers, known: store.agents) ?? store.total
+        reading?.totalAgents(providers: store.providers, known: store.agents) ?? store.total
+    }
+
+    private var summary: String {
+        if store.updatedAt == nil { return "Looking…" }
+        if !store.errors.isEmpty, totalCount == 0 { return "Unavailable" }
+        let children = store.agents.values.flatMap { $0 }.reduce(0) { $0 + $1.subagents.count }
+        return children == 0 ? "\(totalCount) running" : "\(totalCount) + \(children) sub-agent\(children == 1 ? "" : "s")"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Agents").font(.headline)
+                if let host {
+                    Text(host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer()
-                Text(store.updatedAt == nil ? "Looking…" : "\(totalCount) running")
+                Text(summary)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .fixedSize()
             }
             ForEach(store.providers, id: \.self) { provider in
                 let known = store.agents[provider] ?? []
-                let running = cpu.reading?.mergedAgents(for: provider, known: known) ?? known
-                let providerCPU = cpu.reading?.byProvider[provider] ?? 0
+                let running = reading?.mergedAgents(for: provider, known: known) ?? known
+                let providerCPU = reading?.byProvider[provider] ?? 0
                 if !running.isEmpty || store.errors[provider] != nil {
                     ToolAgents(
                         provider: provider,
                         agents: running,
                         providerCPU: providerCPU,
-                        reading: cpu.reading,
-                        error: store.errors[provider]
+                        reading: reading,
+                        error: store.errors[provider],
+                        expanded: $expanded
                     )
                 }
             }
@@ -317,14 +352,22 @@ private struct ToolAgents: View {
     let providerCPU: Double
     let reading: CPUReading?
     let error: String?
+    @Binding var expanded: Set<Provider>
+    @AppStorage(Settings.toolColors) private var toolColors = false
 
     var body: some View {
-        let visible = Array(agents.prefix(Self.shown))
+        let showAll = expanded.contains(provider)
+        let visible = showAll ? agents : Array(agents.prefix(Self.shown))
         let showCPUColumn = visible.contains { (reading?.percent(for: $0) ?? 0).rounded() >= 1 }
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(provider.displayName).font(.callout)
+                    .foregroundStyle(toolColors ? Color(nsColor: provider.toolColor) : .primary)
                 Text("\(agents.count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                if provider == .codex, !agents.isEmpty {
+                    Text("recent").font(.caption2).foregroundStyle(.secondary)
+                        .help("When live status is unavailable, Codex threads appear for three minutes after an update.")
+                }
                 Spacer()
                 if providerCPU.rounded() >= 1 {
                     Text(UsageFormat.percent(providerCPU))
@@ -336,7 +379,11 @@ private struct ToolAgents: View {
                 AgentRow(agent: agent, cpuPercent: reading?.percent(for: agent) ?? 0, reserveCPUColumn: showCPUColumn)
             }
             if agents.count > Self.shown {
-                Text("+\(agents.count - Self.shown) more").font(.caption).foregroundStyle(.secondary)
+                Button(showAll ? "Show fewer" : "Show \(agents.count - Self.shown) more") {
+                    if showAll { expanded.remove(provider) } else { expanded.insert(provider) }
+                }
+                .buttonStyle(.link)
+                .font(.caption)
             }
             if let error {
                 Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -356,7 +403,7 @@ private struct AgentRow: View {
                 Circle()
                     .fill(agent.status == "idle" && cpuPercent.rounded() < 1 ? Color.secondary.opacity(0.5) : .green)
                     .frame(width: 6, height: 6)
-                Text(agent.title).font(.caption).lineLimit(1).truncationMode(.tail)
+                Text(agent.title).font(.caption).lineLimit(1).truncationMode(.tail).help(agent.title)
                 Spacer(minLength: 4)
                 if let status = agent.status {
                     Text(status).font(.caption2).foregroundStyle(.secondary)
@@ -375,6 +422,7 @@ private struct AgentRow: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .help(subagent)
                     .padding(.leading, 12)
             }
         }
@@ -429,9 +477,12 @@ private struct ToolMenu: View {
 
 private struct Footer: View {
     let store: UsageStore
+    let agents: AgentStore
     let remote: RemoteCPUStore?
+    let remoteAgents: AgentStore?
     @AppStorage(Settings.compactTitle) private var compact = false
     @AppStorage(Settings.toolColors) private var toolColors = false
+    @AppStorage(Settings.remoteAgentsHost) private var remoteAgentsHost = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -442,7 +493,9 @@ private struct Footer: View {
                 Spacer()
                 Button {
                     Task { await store.refresh() }
+                    Task { await agents.refresh() }
                     Task { await remote?.refresh() }
+                    Task { await remoteAgents?.refresh() }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -456,6 +509,12 @@ private struct Footer: View {
                     ForEach(Provider.allCases, id: \.self) { ToolMenu(provider: $0) }
                     Divider()
                     Toggle("Tool Colors", isOn: $toolColors)
+                    if let remote {
+                        Toggle("Show Agents on \(remote.host)", isOn: Binding(
+                            get: { remoteAgentsHost == remote.host },
+                            set: { remoteAgentsHost = $0 ? remote.host : "" }
+                        ))
+                    }
                 } label: {
                     Label("Tools", systemImage: "gearshape")
                         .labelStyle(.iconOnly)

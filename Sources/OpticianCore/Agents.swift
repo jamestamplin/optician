@@ -54,10 +54,13 @@ public final class AgentStore {
     }
 
     public func setSelection(_ selection: ToolSelection) {
+        let next = selection.ordered(sources, by: \.provider).map(\.provider)
+        guard next != providers else { return }
         let previous = providers
-        providers = selection.ordered(sources, by: \.provider).map(\.provider)
+        providers = next
         agents = agents.filter { providers.contains($0.key) }
         errors = errors.filter { providers.contains($0.key) }
+        if providers.isEmpty { updatedAt = nil }
         if poller != nil, providers.contains(where: { !previous.contains($0) }) {
             Task { await refresh() }
         }
@@ -83,7 +86,7 @@ public final class AgentStore {
     }
 
     public func refresh() async {
-        guard !isRefreshing else { return }
+        guard !isRefreshing, !providers.isEmpty else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         let results = await withTaskGroup(of: (Provider, Result<[RunningAgent], Error>).self) { group in
@@ -102,9 +105,11 @@ public final class AgentStore {
                 agents[provider] = running
                 errors[provider] = nil
             case .failure(let error):
+                agents[provider] = nil
                 errors[provider] = error.localizedDescription
             }
         }
+        guard !providers.isEmpty else { return }
         updatedAt = .now
         onChange?()
     }
@@ -190,9 +195,8 @@ public struct ClaudeAgentSource: AgentSource {
 
 // MARK: - Codex
 
-/// Codex threads, from `codex app-server`'s `thread/list`. It can't say which
-/// threads the Codex app is running, so a thread updated in the last few
-/// minutes counts as running.
+/// A separate app-server usually reports the app's threads as "notLoaded".
+/// Use recent activity for those, but prefer a known runtime status.
 public struct CodexAgentSource: AgentSource {
     public let provider = Provider.codex
     static let activeWithin: TimeInterval = 3 * 60
@@ -209,26 +213,60 @@ public struct CodexAgentSource: AgentSource {
 
     public func runningAgents() async throws -> [RunningAgent] {
         guard let codex = await tools.locate("codex") else { return [] }
-        let command = CodexAppServer.command(codex, "thread/list", params: #"{"limit":50,"sortKey":"updated_at"}"#,
-                                             environment: await tools.environment())
-        return try Self.parse(try await CodexAppServer.ask(runner, command), now: now())
+        let environment = await tools.environment()
+        return try await Self.list(now: now) { params in
+            let command = CodexAppServer.command(codex, "thread/list", params: params, environment: environment)
+            return try await CodexAppServer.ask(runner, command)
+        }
     }
 
-    /// Threads updated within `activeWithin`, each with its running sub-agent threads.
+    /// Omitting sourceKinds asks for interactive threads only. Older versions
+    /// can reject a new kind as invalid params, so retry just that error once.
+    static func list(now: @Sendable () -> Date, fetch: (String) async throws -> Data) async throws -> [RunningAgent] {
+        let params = #"""
+        {"limit":50,"sortKey":"updated_at","sourceKinds":["cli","vscode","appServer","exec","subAgent","subAgentReview","subAgentCompact","subAgentThreadSpawn","subAgentOther"]}
+        """#
+        var answer = try await fetch(params)
+        if (try? JSONDecoder().decode(ErrorEnvelope.self, from: answer))?.error.code == -32602 {
+            answer = try await fetch(#"{"limit":50,"sortKey":"updated_at"}"#)
+        }
+        return try parse(answer, now: now())
+    }
+
+    /// Keep descendants together even when a sub-agent spawns another one.
     static func parse(_ answer: Data, now: Date) throws -> [RunningAgent] {
         guard let message = try? JSONDecoder().decode(Message.self, from: answer) else {
             throw UsageError.unexpectedResponse("Codex's thread list was not the expected JSON")
         }
         if let error = message.error { throw CodexUsage.mapped(error.message ?? "unknown error") }
-        let recent = (message.result?.data ?? []).filter { now.timeIntervalSince1970 - $0.updatedAt <= activeWithin }
+        guard let threads = message.result?.data else {
+            throw UsageError.unexpectedResponse("Missing Codex thread list")
+        }
+        let recent = threads.filter { thread in
+            switch thread.status?.type {
+            case "active": true
+            case "idle", "systemError": false
+            default: now.timeIntervalSince1970 - thread.updatedAt <= activeWithin
+            }
+        }
         let recentIDs = Set(recent.map(\.id))
+        let children = Dictionary(grouping: recent, by: \.parentThreadId)
+        var seen: Set<String> = []
+        func descendants(of id: String) -> [String] {
+            guard seen.insert(id).inserted else { return [] }
+            return (children[id] ?? []).flatMap { [$0.title] + descendants(of: $0.id) }
+        }
         // A sub-agent whose parent isn't listed stands on its own.
         let tops = recent.filter { $0.parentThreadId.map { !recentIDs.contains($0) } ?? true }
         return tops.map { thread in
-            RunningAgent(id: thread.id, title: thread.title,
-                         subagents: recent.filter { $0.parentThreadId == thread.id }.map(\.title),
-                         cwd: thread.cwd)
+            RunningAgent(id: thread.id, title: thread.title, status: thread.label,
+                         subagents: descendants(of: thread.id), cwd: thread.cwd)
         }
+    }
+
+    private struct ErrorEnvelope: Decodable {
+        struct RPCError: Decodable { let code: Int }
+        let error: RPCError
     }
 
     private struct Message: Decodable {
@@ -239,7 +277,18 @@ public struct CodexAgentSource: AgentSource {
     }
 
     private struct Thread: Decodable {
+        struct Status: Decodable { let type: String }
+        /// Source is a string for exec and an object for spawned threads.
+        struct Source: Decodable {
+            let isExec: Bool
+            init(from decoder: Decoder) throws {
+                isExec = (try? decoder.singleValueContainer().decode(String.self)) == "exec"
+            }
+        }
+
         let id: String
+        let source: Source?
+        let status: Status?
         let name: String?
         let preview: String?
         let updatedAt: TimeInterval
@@ -247,10 +296,18 @@ public struct CodexAgentSource: AgentSource {
         let agentNickname: String?
         let cwd: String?
 
+        var label: String? {
+            if source?.isExec == true { return "exec" }
+            return parentThreadId == nil ? nil : "sub-agent"
+        }
+
         /// Its name, else the first line of its first message.
         var title: String {
             if let name, !name.isEmpty { return name }
             if let agentNickname, !agentNickname.isEmpty { return agentNickname }
+            // Background jobs often start with a long, private instruction.
+            if source?.isExec == true { return "Background task · \(id.suffix(6))" }
+            if parentThreadId != nil { return "Sub-agent · \(id.suffix(6))" }
             let firstLine = (preview ?? "").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             return firstLine.isEmpty ? "Codex thread" : firstLine
         }

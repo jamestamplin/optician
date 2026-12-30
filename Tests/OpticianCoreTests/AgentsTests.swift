@@ -114,6 +114,33 @@ struct CodexAgentParsingTests {
     @Test func listsASubagentWhoseParentWentQuietOnItsOwn() throws {
         let agents = try CodexAgentSource.parse(answer([("t2", "Write tests", "…", 20, "t1")]), now: now)
         #expect(agents.map(\.title) == ["Write tests"])
+        #expect(agents.first?.status == "sub-agent")
+    }
+
+    @Test func keepsNestedSubagentsAndLabelsBackgroundJobsWithoutExposingTheirPrompts() throws {
+        let threads = Data(#"""
+        {"id":2,"result":{"data":[
+          {"id":"child","parentThreadId":"task-123456","agentNickname":"Scout","source":{"subAgent":{}},"updatedAt":100},
+          {"id":"grandchild","parentThreadId":"child","name":"Review","updatedAt":98},
+          {"id":"task-123456","source":"exec","preview":"Secret instructions","updatedAt":99}
+        ]}}
+        """#.utf8)
+        let agents = try CodexAgentSource.parse(threads, now: Date(timeIntervalSince1970: 101))
+        #expect(agents == [RunningAgent(id: "task-123456", title: "Background task · 123456",
+                                        status: "exec", subagents: ["Scout", "Review"])])
+    }
+
+    @Test func usesRecencyOnlyWhenCodexDoesNotKnowTheRuntimeStatus() throws {
+        let threads = Data(#"""
+        {"id":2,"result":{"data":[
+          {"id":"busy","status":{"type":"active"},"updatedAt":1},
+          {"id":"app","status":{"type":"notLoaded"},"updatedAt":820},
+          {"id":"quiet","status":{"type":"notLoaded"},"updatedAt":819},
+          {"id":"done","status":{"type":"idle"},"updatedAt":999},
+          {"id":"failed","status":{"type":"systemError"},"updatedAt":999}
+        ]}}
+        """#.utf8)
+        #expect(try CodexAgentSource.parse(threads, now: Date(timeIntervalSince1970: 1000)).map(\.id) == ["busy", "app"])
     }
 
     @Test func treatsALoginErrorAsNotSignedIn() {
@@ -130,6 +157,33 @@ struct CodexAgentParsingTests {
         _ = try await CodexAgentSource(tools: FixedTools(), runner: runner).runningAgents()
         let input = String(decoding: log.commands.first?.input ?? Data(), as: UTF8.self)
         #expect(input.contains("thread/list"))
+        for kind in ["cli", "vscode", "appServer", "exec", "subAgent", "subAgentThreadSpawn"] {
+            #expect(input.contains("\"\(kind)\""))
+        }
+    }
+
+    @Test func retriesOnlyAnUnsupportedSourceFilter() async throws {
+        let log = RunnerLog()
+        let runner = FakeRunner { command in
+            log.record(command)
+            let answer = log.commands.count == 1
+                ? #"{"id":2,"error":{"code":-32602,"message":"unknown variant"}}"#
+                : #"{"id":2,"result":{"data":[]}}"#
+            return CommandResult(status: 0, stdout: Data((answer + "\n").utf8), stderr: Data())
+        }
+        _ = try await CodexAgentSource(tools: FixedTools(), runner: runner).runningAgents()
+        #expect(log.commands.count == 2)
+        #expect(!String(decoding: log.commands.last?.input ?? Data(), as: UTF8.self).contains("sourceKinds"))
+
+        let error = Data(#"{"id":2,"error":{"code":-32000,"message":"Not logged in"}}"#.utf8 + [10])
+        let failed = FakeRunner { command in
+            log.record(command)
+            return CommandResult(status: 0, stdout: error, stderr: Data())
+        }
+        await #expect(throws: UsageError.notLoggedIn(CodexSource.loginHint)) {
+            try await CodexAgentSource(tools: FixedTools(), runner: failed).runningAgents()
+        }
+        #expect(log.commands.count == 3)
     }
 }
 

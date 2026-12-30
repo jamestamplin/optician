@@ -7,6 +7,16 @@ enum Settings {
     static let compactTitle = "compactTitle"
     static let toolColors = "toolColors"
     static var remoteCPUHost: String? { UserDefaults.standard.object(forKey: "remoteCPUHost") as? String }
+    static let remoteAgentsHost = "remoteAgentsHost"
+
+    static func agentSelection(for mac: RemoteMac) -> ToolSelection {
+        mac.agentSelection(selection, enabledHost: UserDefaults.standard.string(forKey: remoteAgentsHost))
+    }
+
+    @MainActor static func remoteAgents(for mac: RemoteMac?) -> AgentStore? {
+        guard let mac else { return nil }
+        return AgentStore(sources: mac.agentSources, selection: agentSelection(for: mac))
+    }
 
     static func placementKey(_ provider: Provider) -> String { provider.rawValue + "Placement" }
 
@@ -108,7 +118,8 @@ enum MenuBarTitle {
     /// Names every number, which the compact title leaves to its order, and
     /// includes CPU load and the agents running.
     @MainActor
-    static func tooltip(from store: UsageStore, agents: AgentStore, cpu: CPUStore, remote: RemoteCPUStore? = nil) -> String {
+    static func tooltip(from store: UsageStore, agents: AgentStore, cpu: CPUStore,
+                        remote: RemoteCPUStore? = nil, remoteAgents: AgentStore? = nil) -> String {
         let limits = store.menuBarProviders.map { provider in
             let percent = store.states[provider]?.usage?.headlinePercent
             return "\(provider.displayName) \(percent.map(UsageFormat.percent) ?? "–")"
@@ -125,9 +136,18 @@ enum MenuBarTitle {
         if let remote {
             extras.append("\(remote.host) CPU \(remote.percent.map(UsageFormat.percent) ?? "unavailable")")
         }
+        let showRemote = remoteAgents?.providers.isEmpty == false
         if agents.updatedAt != nil, !agents.providers.isEmpty {
             let total = cpu.reading?.totalAgents(providers: agents.providers, known: agents.agents) ?? agents.total
-            extras.append("\(total) agent\(total == 1 ? "" : "s") running")
+            extras.append("\(total) agent\(total == 1 ? "" : "s") " + (showRemote ? "on this Mac" : "running"))
+        }
+        if showRemote, let remote, let remoteAgents, remoteAgents.updatedAt != nil {
+            let total = remoteAgents.total
+            if remoteAgents.errors.isEmpty {
+                extras.append("\(total) agent\(total == 1 ? "" : "s") on \(remote.host)")
+            } else {
+                extras.append("\(remote.host) agent list incomplete")
+            }
         }
         return (limits + extras).joined(separator: " · ")
     }

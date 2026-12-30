@@ -7,14 +7,18 @@ enum CodexAppServer {
     static let answerID = 2
 
     static func command(_ codex: URL, _ method: String, params: String? = nil, environment: [String: String]) -> Command {
+        Command(codex, ["app-server"], environment: environment, input: request(method, params: params),
+                isComplete: hasAnswer, timeout: 30)
+    }
+
+    static func request(_ method: String, params: String? = nil) -> Data {
         let request = params.map { #"{"id":2,"method":"\#(method)","params":\#($0)}"# } ?? #"{"id":2,"method":"\#(method)"}"#
-        let input = Data("""
+        return Data("""
             {"id":1,"method":"initialize","params":{"clientInfo":{"name":"optician","title":"Optician","version":"1.0"}}}
             {"method":"initialized"}
             \(request)
 
             """.utf8)
-        return Command(codex, ["app-server"], environment: environment, input: input, isComplete: hasAnswer, timeout: 30)
     }
 
     /// Whether the output so far holds the answer: decides when to stop `codex app-server`.

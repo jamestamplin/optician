@@ -4,8 +4,8 @@ import Observation
 /// One other Mac's overall CPU load. Never ask it for processes or plan limits.
 @MainActor @Observable
 public final class RemoteCPUStore {
-    public let host: String
-    private let runner: any CommandRunner
+    public let mac: RemoteMac
+    public var host: String { mac.host }
     private let now: () -> Date
     private var lastSample: Double?
     private var updatedAt: Date?
@@ -14,11 +14,9 @@ public final class RemoteCPUStore {
     @ObservationIgnored private var poller: Task<Void, Never>?
     @ObservationIgnored public var onChange: (() -> Void)?
 
-    /// Accept a host or SSH alias, leaving the user, port and identity to ssh_config.
     public init?(host: String?, runner: any CommandRunner = ProcessRunner(), now: @escaping () -> Date = Date.init) {
-        guard let host, host.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,252}/) != nil else { return nil }
-        self.host = host
-        self.runner = runner
+        guard let mac = RemoteMac(host: host, runner: runner) else { return nil }
+        self.mac = mac
         self.now = now
     }
 
@@ -47,15 +45,10 @@ public final class RemoteCPUStore {
             onChange?()
         }
 
-        // The host is a separate argument. Only the two aggregate CPU lines come back.
-        let command = Command(URL(fileURLWithPath: "/usr/bin/ssh"), [
-            "-nT", "-oBatchMode=yes", "-oConnectTimeout=5", "-oStrictHostKeyChecking=yes",
-            "-oUpdateHostKeys=no", "-oClearAllForwardings=yes", "-oForwardAgent=no", "-oForwardX11=no",
-            "-oPermitLocalCommand=no", "-oRemoteCommand=none", "--", host,
-            "LC_ALL=C /usr/bin/top -l 2 -s 1 -n 0 -F -stats pid | /usr/bin/grep '^CPU usage:'",
-        ], timeout: 10)
+        let command = mac.command(
+            "LC_ALL=C /usr/bin/top -l 2 -s 1 -n 0 -F -stats pid | /usr/bin/grep '^CPU usage:'", timeout: 10)
         let started = now()
-        let result = try? await runner.run(command)
+        let result = try? await mac.runner.run(command)
         let finished = now()
         guard let result, result.status == 0, (0..<15).contains(finished.timeIntervalSince(started)),
               let value = Self.parse(result.stdout) else {

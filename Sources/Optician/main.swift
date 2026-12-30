@@ -6,6 +6,30 @@ let tools = ShellToolLocator()
 let sources: [any UsageSource] = [ClaudeSource(tools: tools), CodexSource(tools: tools), AntigravitySource(tools: tools)]
 let agentSources: [any AgentSource] = [ClaudeAgentSource(tools: tools), CodexAgentSource(tools: tools), AntigravityAgentSource()]
 
+@MainActor
+private func printAgents(_ store: AgentStore, on host: String?, reading: CPUReading?) {
+    guard !store.providers.isEmpty else { return }
+    print(host.map { "Agents on \($0)" } ?? "Agents running")
+    for provider in store.providers {
+        if let error = store.errors[provider] {
+            print("  \(provider.displayName): \(error)")
+            continue
+        }
+        let known = store.agents[provider] ?? []
+        let agents = reading?.mergedAgents(for: provider, known: known) ?? known
+        let providerCPU = reading?.byProvider[provider] ?? 0
+        let cpuSuffix = providerCPU.rounded() >= 1 ? " (\(UsageFormat.percent(providerCPU)))" : ""
+        print("  \(provider.displayName): \(agents.count)\(cpuSuffix)")
+        for agent in agents {
+            let status = agent.status.map { " (\($0))" } ?? ""
+            let pct = reading?.percent(for: agent) ?? 0
+            let agentCPU = pct.rounded() >= 1 ? "  \(UsageFormat.percent(pct))" : ""
+            print("    \(agent.title)\(status)\(agentCPU)")
+            agent.subagents.forEach { print("      ↳ \($0)") }
+        }
+    }
+}
+
 if CommandLine.arguments.contains("--print") {
     // Fetch once, print and exit: for checking the sources from a terminal.
     Task {
@@ -13,7 +37,9 @@ if CommandLine.arguments.contains("--print") {
         let remote = RemoteCPUStore(host: Settings.remoteCPUHost)
         let remoteSample = Task { await remote?.refresh() }
         let usageSources = selection.ordered(sources, by: \.provider)
-        let runningSources = selection.ordered(agentSources, by: \.provider)
+        let agents = AgentStore(sources: agentSources, selection: selection)
+        let remoteAgents = Settings.remoteAgents(for: remote?.mac)
+        let remoteAgentSample = Task { await remoteAgents?.refresh() }
         let sampler = DarwinCPUSampler()
         let baseline = sampler.sample()
         for source in usageSources {
@@ -21,20 +47,12 @@ if CommandLine.arguments.contains("--print") {
             do { result = .success(try await source.fetch()) } catch { result = .failure(error) }
             print(UsageFormat.report(source.provider, result, now: .now) + "\n")
         }
-        var foundAgents: [Provider: [RunningAgent]] = [:]
-        var agentErrors: [Provider: String] = [:]
-        for source in runningSources {
-            do {
-                foundAgents[source.provider] = try await source.runningAgents()
-            } catch {
-                agentErrors[source.provider] = error.localizedDescription
-            }
-        }
+        await agents.refresh()
         // Let at least a short window pass if usage/agents finished quickly.
         try? await Task.sleep(for: .milliseconds(500))
         let reading: CPUReading? = baseline.flatMap { prev in
             sampler.sample().map { curr in
-                CPUAttribution.compute(previous: prev, current: curr, agents: foundAgents, tracked: Set(selection.tracked))
+                CPUAttribution.compute(previous: prev, current: curr, agents: agents.agents, tracked: Set(selection.tracked))
             }
         }
         if let reading {
@@ -50,24 +68,11 @@ if CommandLine.arguments.contains("--print") {
             await remoteSample.value
             print("CPU (\(remote.host))  \(remote.percent.map(UsageFormat.percent) ?? "SSH unavailable")\n")
         }
-        if !runningSources.isEmpty { print("Agents running") }
-        for source in runningSources {
-            if let error = agentErrors[source.provider] {
-                print("  \(source.provider.displayName): \(error)")
-                continue
-            }
-            let known = foundAgents[source.provider] ?? []
-            let agents = reading?.mergedAgents(for: source.provider, known: known) ?? known
-            let providerCPU = reading?.byProvider[source.provider] ?? 0
-            let cpuSuffix = providerCPU.rounded() >= 1 ? " (\(UsageFormat.percent(providerCPU)))" : ""
-            print("  \(source.provider.displayName): \(agents.count)\(cpuSuffix)")
-            for agent in agents {
-                let status = agent.status.map { " (\($0))" } ?? ""
-                let pct = reading?.percent(for: agent) ?? 0
-                let agentCPU = pct.rounded() >= 1 ? "  \(UsageFormat.percent(pct))" : ""
-                print("    \(agent.title)\(status)\(agentCPU)")
-                agent.subagents.forEach { print("      ↳ \($0)") }
-            }
+        let paired = remoteAgents?.providers.isEmpty == false
+        printAgents(agents, on: paired ? "this Mac" : nil, reading: reading)
+        if paired, let remote, let remoteAgents {
+            await remoteAgentSample.value
+            printAgents(remoteAgents, on: remote.host, reading: nil)
         }
         exit(0)
     }
